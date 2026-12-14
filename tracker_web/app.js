@@ -182,13 +182,24 @@
       maxZoom: 19,
       attribution: '&copy; OpenStreetMap contributors',
     }).addTo(map);
-    recenterButton.addEventListener('click', centerOnSender);
+    recenterButton.addEventListener('click', () => {
+      void recenterAndRefresh();
+    });
   }
 
   function centerOnSender() {
     if (!map || !latestPoint) return;
     map.setView(latestPoint, Math.max(map.getZoom(), 15), { animate: true });
     hasCenteredOnSender = true;
+  }
+
+  async function recenterAndRefresh() {
+    centerOnSender();
+    if (!user || !monitoringStarted) return;
+    const wasTracking = trackerActive;
+    await sendHeartbeat();
+    if (wasTracking) await refreshSender();
+    centerOnSender();
   }
 
   function locationAgeMilliseconds(timestamp) {
