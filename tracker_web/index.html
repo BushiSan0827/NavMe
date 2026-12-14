@@ -9,10 +9,10 @@
       rel="stylesheet"
       href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
     >
-    <link rel="stylesheet" href="styles.css?v=autofollow-1">
+    <link rel="stylesheet" href="styles.css?v=tracker-location-1">
     <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
     <script src="config.js"></script>
-    <script src="app.js?v=autofollow-1" defer></script>
+    <script src="app.js?v=tracker-location-1" defer></script>
   </head>
   <body>
     <main class="shell">
@@ -78,7 +78,14 @@
             title="Recenter on sender" aria-label="Recenter on sender">
             ◎
           </button>
+          <button id="tracker-location-toggle"
+            class="map-button tracker-location-toggle" type="button"
+            aria-pressed="false" title="Show your location on this map">
+            Show my location
+          </button>
         </div>
+        <p id="tracker-location-status" class="tracker-location-status muted"
+          role="status" aria-live="polite" hidden></p>
 
         <footer class="location-info card">
           <div>

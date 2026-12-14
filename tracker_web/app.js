@@ -16,6 +16,12 @@
   const speed = document.querySelector('#speed');
   const recenterButton = document.querySelector('#recenter');
   const followToggle = document.querySelector('#follow-toggle');
+  const trackerLocationButton = document.querySelector(
+    '#tracker-location-toggle',
+  );
+  const trackerLocationStatus = document.querySelector(
+    '#tracker-location-status',
+  );
 
   const trackerSessionStorageKey = 'navme-tracker-session';
   const heartbeatIntervalMs = 5000;
@@ -36,6 +42,11 @@
   let refreshPromise = null;
   let map = null;
   let marker = null;
+  let trackerLocationWatchId = null;
+  let trackerLocationMarker = null;
+  let trackerHeading = null;
+  let trackerHeadingListenersActive = false;
+  let trackerLocationCentered = false;
   let autoFollow = true;
   let hasCenteredOnSender = false;
   let latestPoint = null;
@@ -242,6 +253,7 @@
       updateFollowToggle();
       if (autoFollow) centerOnSender();
     });
+    trackerLocationButton.addEventListener('click', toggleTrackerLocation);
     updateFollowToggle();
   }
 
@@ -251,6 +263,204 @@
     followToggle.title = autoFollow
       ? 'Pause automatic map following'
       : 'Resume automatic map following';
+  }
+
+  function setTrackerLocationStatus(message) {
+    trackerLocationStatus.textContent = message;
+    trackerLocationStatus.hidden = message.length === 0;
+  }
+
+  function setTrackerLocationButtonActive(active) {
+    trackerLocationButton.textContent = active
+      ? 'Hide my location'
+      : 'Show my location';
+    trackerLocationButton.setAttribute('aria-pressed', String(active));
+    trackerLocationButton.title = active
+      ? 'Stop showing your location on this map'
+      : 'Show your location on this map';
+  }
+
+  function updateTrackerLocationMarkerHeading() {
+    if (!trackerLocationMarker) return;
+    const element = trackerLocationMarker.getElement();
+    if (!element) return;
+    const headingArrow = element.querySelector('.tracker-location-heading');
+    if (!headingArrow) return;
+
+    element.classList.toggle('has-heading', trackerHeading !== null);
+    if (trackerHeading !== null) {
+      headingArrow.style.transform = `rotate(${trackerHeading}deg)`;
+    }
+  }
+
+  function handleTrackerDeviceOrientation(event) {
+    let heading = null;
+    if (Number.isFinite(event.webkitCompassHeading)) {
+      heading = event.webkitCompassHeading;
+    } else if (event.absolute && Number.isFinite(event.alpha)) {
+      heading = 360 - event.alpha;
+    }
+    if (heading === null) return;
+
+    trackerHeading = ((heading % 360) + 360) % 360;
+    updateTrackerLocationMarkerHeading();
+    setTrackerLocationStatus(
+      'Your location stays on this device. The arrow shows compass direction.',
+    );
+  }
+
+  function renderTrackerLocation(position) {
+    const latitude = position.coords.latitude;
+    const longitude = position.coords.longitude;
+    if (
+      !Number.isFinite(latitude) ||
+      !Number.isFinite(longitude) ||
+      latitude < -90 ||
+      latitude > 90 ||
+      longitude < -180 ||
+      longitude > 180
+    ) {
+      setTrackerLocationStatus('The browser returned an invalid location.');
+      return;
+    }
+
+    const point = [latitude, longitude];
+    if (trackerLocationMarker) {
+      trackerLocationMarker.setLatLng(point);
+    } else {
+      trackerLocationMarker = L.marker(point, {
+        icon: L.divIcon({
+          className: 'tracker-location-marker',
+          html: '<span class="tracker-location-icon" aria-hidden="true"><span class="tracker-location-heading"></span><span class="tracker-location-dot"></span></span>',
+          iconSize: [44, 44],
+          iconAnchor: [22, 22],
+        }),
+        keyboard: false,
+        title: 'Tracker device location',
+      }).addTo(map);
+    }
+    updateTrackerLocationMarkerHeading();
+
+    if (!trackerLocationCentered) {
+      autoFollow = false;
+      updateFollowToggle();
+      map.setView(point, Math.max(map.getZoom(), 15), { animate: true });
+      trackerLocationCentered = true;
+    }
+    if (trackerHeading === null) {
+      setTrackerLocationStatus(
+        'Your location stays on this device. Compass direction is unavailable.',
+      );
+    }
+  }
+
+  function stopTrackerLocation(statusMessage) {
+    if (trackerLocationWatchId !== null && navigator.geolocation) {
+      navigator.geolocation.clearWatch(trackerLocationWatchId);
+      trackerLocationWatchId = null;
+    }
+    if (trackerHeadingListenersActive) {
+      window.removeEventListener(
+        'deviceorientation',
+        handleTrackerDeviceOrientation,
+        true,
+      );
+      window.removeEventListener(
+        'deviceorientationabsolute',
+        handleTrackerDeviceOrientation,
+        true,
+      );
+      trackerHeadingListenersActive = false;
+    }
+    if (trackerLocationMarker && map) {
+      map.removeLayer(trackerLocationMarker);
+      trackerLocationMarker = null;
+    }
+    trackerHeading = null;
+    trackerLocationCentered = false;
+    setTrackerLocationButtonActive(false);
+    setTrackerLocationStatus(statusMessage);
+  }
+
+  function handleTrackerLocationError(error) {
+    if (error.code === error.PERMISSION_DENIED) {
+      stopTrackerLocation(
+        'Location permission was denied. Allow it in your browser settings to show your location.',
+      );
+      return;
+    }
+    setTrackerLocationStatus(
+      `Could not update your location: ${error.message}`,
+    );
+  }
+
+  function requestTrackerHeadingPermission() {
+    const orientation = window.DeviceOrientationEvent;
+    if (!orientation) return Promise.resolve(false);
+    if (typeof orientation.requestPermission !== 'function') {
+      return Promise.resolve(true);
+    }
+    try {
+      return orientation.requestPermission().then(
+        (permission) => permission === 'granted',
+      );
+    } catch (error) {
+      return Promise.reject(error);
+    }
+  }
+
+  function toggleTrackerLocation() {
+    if (trackerLocationWatchId !== null) {
+      stopTrackerLocation('');
+      return;
+    }
+    if (!navigator.geolocation) {
+      setTrackerLocationStatus(
+        'Location is not supported by this browser.',
+      );
+      return;
+    }
+
+    setTrackerLocationStatus(
+      'Waiting for location permission. Your location is not sent to NavMe.',
+    );
+    const headingPermission = requestTrackerHeadingPermission();
+
+    try {
+      trackerLocationWatchId = navigator.geolocation.watchPosition(
+        renderTrackerLocation,
+        handleTrackerLocationError,
+        { enableHighAccuracy: true, maximumAge: 3000, timeout: 15000 },
+      );
+    } catch (error) {
+      setTrackerLocationStatus(`Could not start location tracking: ${error}`);
+      return;
+    }
+    setTrackerLocationButtonActive(true);
+
+    void headingPermission.then(
+      (granted) => {
+        if (!granted || trackerLocationWatchId === null) return;
+        trackerHeadingListenersActive = true;
+        window.addEventListener(
+          'deviceorientation',
+          handleTrackerDeviceOrientation,
+          true,
+        );
+        window.addEventListener(
+          'deviceorientationabsolute',
+          handleTrackerDeviceOrientation,
+          true,
+        );
+      },
+      (error) => {
+        if (trackerLocationWatchId !== null) {
+          setTrackerLocationStatus(
+            `Your location is shown on this device, but compass access failed: ${error}`,
+          );
+        }
+      },
+    );
   }
 
   function centerOnSender() {
@@ -517,6 +727,7 @@
   async function signOut() {
     signOutButton.disabled = true;
     localStorage.removeItem(trackerSessionStorageKey);
+    stopTrackerLocation('');
     await stopTracking();
     localStorage.removeItem(trackerSessionStorageKey);
     user = null;
@@ -566,6 +777,7 @@
   });
 
   window.addEventListener('pagehide', () => {
+    stopTrackerLocation('');
     if (monitoringStarted && user) {
       monitoringStarted = false;
       trackerActive = false;

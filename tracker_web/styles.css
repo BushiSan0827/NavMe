@@ -289,6 +289,49 @@ input:focus {
     0 2px 6px rgb(20 37 38 / 40%);
 }
 
+.tracker-location-marker {
+  border: 0;
+  background: transparent;
+}
+
+.tracker-location-icon {
+  position: relative;
+  display: block;
+  width: 44px;
+  height: 44px;
+}
+
+.tracker-location-heading {
+  position: absolute;
+  top: 2px;
+  left: 16px;
+  width: 12px;
+  height: 24px;
+  transform-origin: 50% 20px;
+  background: #245fd1;
+  clip-path: polygon(50% 0, 100% 100%, 50% 77%, 0 100%);
+  filter: drop-shadow(0 1px 2px rgb(20 37 38 / 55%));
+  opacity: 0;
+}
+
+.tracker-location-marker.has-heading .tracker-location-heading {
+  opacity: 1;
+}
+
+.tracker-location-dot {
+  position: absolute;
+  top: 13px;
+  left: 13px;
+  width: 18px;
+  height: 18px;
+  border: 3px solid #fff;
+  border-radius: 50%;
+  background: #245fd1;
+  box-shadow:
+    0 0 0 3px rgb(36 95 209 / 24%),
+    0 2px 6px rgb(20 37 38 / 40%);
+}
+
 .sender-location-marker.is-live .sender-location-pulse::before {
   animation: sender-location-pulse 1.7s ease-out infinite;
 }
@@ -355,6 +398,19 @@ input:focus {
   color: #142526;
   font-size: 13px;
   font-weight: 700;
+}
+
+.tracker-location-toggle {
+  top: 64px;
+  width: auto;
+  padding: 0 12px;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.tracker-location-status {
+  margin: 8px 4px 0;
+  font-size: 12px;
 }
 
 .location-info {
