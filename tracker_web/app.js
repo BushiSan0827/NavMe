@@ -16,6 +16,7 @@
   const speed = document.querySelector('#speed');
   const recenterButton = document.querySelector('#recenter');
 
+  const trackerSessionStorageKey = 'navme-tracker-session';
   const heartbeatIntervalMs = 5000;
   const heartbeatTimeoutMs = 60000;
   const senderLeaseTimeoutMs = 60000;
@@ -117,6 +118,49 @@
     };
   }
 
+  function persistUserSession() {
+    if (!user) throw new Error('Sign in to continue.');
+    localStorage.setItem(
+      trackerSessionStorageKey,
+      JSON.stringify({
+        uid: user.uid,
+        email: user.email,
+        refreshToken: user.refreshToken,
+      }),
+    );
+  }
+
+  function restoreUserSession() {
+    const savedSession = localStorage.getItem(trackerSessionStorageKey);
+    if (savedSession === null) return;
+
+    let session;
+    try {
+      session = JSON.parse(savedSession);
+    } catch {
+      localStorage.removeItem(trackerSessionStorageKey);
+      throw new Error('Saved sign-in is invalid. Please sign in again.');
+    }
+
+    if (
+      typeof session?.uid !== 'string' ||
+      typeof session.email !== 'string' ||
+      typeof session.refreshToken !== 'string'
+    ) {
+      localStorage.removeItem(trackerSessionStorageKey);
+      throw new Error('Saved sign-in is invalid. Please sign in again.');
+    }
+
+    user = {
+      uid: session.uid,
+      email: session.email,
+      idToken: '',
+      refreshToken: session.refreshToken,
+      expiresAt: 0,
+    };
+    showTracker();
+  }
+
   async function idToken() {
     if (!user) throw new Error('Sign in to continue.');
     if (Date.now() < user.expiresAt - 60000) return user.idToken;
@@ -138,6 +182,7 @@
       user.idToken = data.id_token;
       user.refreshToken = data.refresh_token;
       user.expiresAt = Date.now() + Number(data.expires_in) * 1000;
+      persistUserSession();
       return user.idToken;
     })();
 
@@ -446,7 +491,9 @@
 
   async function signOut() {
     signOutButton.disabled = true;
+    localStorage.removeItem(trackerSessionStorageKey);
     await stopTracking();
+    localStorage.removeItem(trackerSessionStorageKey);
     user = null;
     trackerActive = false;
     window.clearInterval(heartbeatTimer);
@@ -473,6 +520,7 @@
         String(formData.get('email') || ''),
         String(formData.get('password') || ''),
       );
+      persistUserSession();
       showTracker();
     } catch (error) {
       user = null;
@@ -488,6 +536,9 @@
 
   document.addEventListener('visibilitychange', resumeTrackingWhenVisible);
   window.addEventListener('focus', resumeTrackingWhenVisible);
+  window.addEventListener('pageshow', (event) => {
+    if (event.persisted && user) beginTracking();
+  });
 
   window.addEventListener('pagehide', () => {
     if (monitoringStarted && user) {
@@ -504,6 +555,7 @@
 
   try {
     ensureConfigured();
+    restoreUserSession();
   } catch (error) {
     showError(loginError, error);
   }
