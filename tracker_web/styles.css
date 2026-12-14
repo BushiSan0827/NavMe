@@ -264,40 +264,43 @@ input:focus {
 .sender-location-pulse {
   position: relative;
   display: block;
-  width: 32px;
-  height: 32px;
+  width: 48px;
+  height: 48px;
 }
 
 .sender-location-pulse::before {
   position: absolute;
-  inset: 8px;
+  inset: 10px;
+  border: 2px solid rgb(8 127 140 / 48%);
   border-radius: 50%;
-  background: rgb(8 127 140 / 32%);
+  background: rgb(8 127 140 / 28%);
   content: "";
   opacity: 0;
 }
 
 .sender-location-dot {
   position: absolute;
-  inset: 8px;
+  inset: 14px;
   border: 3px solid #fff;
   border-radius: 50%;
   background: #087f8c;
-  box-shadow: 0 1px 5px rgb(20 37 38 / 40%);
+  box-shadow:
+    0 0 0 3px rgb(8 127 140 / 22%),
+    0 2px 6px rgb(20 37 38 / 40%);
 }
 
 .sender-location-marker.is-live .sender-location-pulse::before {
-  animation: sender-location-pulse 1.8s ease-out infinite;
+  animation: sender-location-pulse 1.7s ease-out infinite;
 }
 
 @keyframes sender-location-pulse {
   0% {
-    transform: scale(0.6);
-    opacity: 0.8;
+    transform: scale(0.55);
+    opacity: 0.9;
   }
 
   100% {
-    transform: scale(1.8);
+    transform: scale(2.2);
     opacity: 0;
   }
 }
@@ -305,8 +308,8 @@ input:focus {
 @media (prefers-reduced-motion: reduce) {
   .sender-location-marker.is-live .sender-location-pulse::before {
     animation: none;
-    transform: scale(1.3);
-    opacity: 0.3;
+    transform: scale(1.6);
+    opacity: 0.45;
   }
 }
 

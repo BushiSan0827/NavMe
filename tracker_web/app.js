@@ -267,8 +267,8 @@
         icon: L.divIcon({
           className: 'sender-location-marker',
           html: '<span class="sender-location-pulse" aria-hidden="true"><span class="sender-location-dot"></span></span>',
-          iconSize: [32, 32],
-          iconAnchor: [16, 16],
+          iconSize: [48, 48],
+          iconAnchor: [24, 24],
         }),
         title: 'Live sender location',
       }).addTo(map);
