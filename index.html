@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#f5f7f7">
+    <title>NavMe Tracker</title>
+    <link
+      rel="stylesheet"
+      href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+    >
+    <link rel="stylesheet" href="styles.css">
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <script src="config.js"></script>
+    <script src="app.js?v=heartbeat-resume-1" defer></script>
+  </head>
+  <body>
+    <main class="shell">
+      <section id="login-panel" class="card login-panel">
+        <div class="brand-mark" aria-hidden="true">N</div>
+        <p class="eyebrow">NAVME LOCATION TRACKER</p>
+        <h1>Track a sender</h1>
+        <p class="muted">
+          Sign in with the same NavMe account used on the sending device.
+        </p>
+        <form id="login-form">
+          <label for="email">Email</label>
+          <input id="email" name="email" type="email" autocomplete="username"
+            required>
+          <label for="password">Password</label>
+          <input id="password" name="password" type="password"
+            autocomplete="current-password" required>
+          <button class="primary" type="submit">Sign in</button>
+        </form>
+        <p id="login-error" class="error" role="alert" hidden></p>
+        <p class="fine-print">
+          Tracking starts automatically when you sign in.
+        </p>
+      </section>
+
+      <section id="tracker-panel" class="tracker-panel" hidden>
+        <header class="topbar">
+          <div class="brand">
+            <div class="brand-mark small" aria-hidden="true">N</div>
+            <div>
+              <p class="eyebrow">NAVME</p>
+              <h1>Live tracker</h1>
+            </div>
+          </div>
+          <div class="account">
+            <span id="account-email"></span>
+            <button id="sign-out" class="text-button" type="button">
+              Sign out
+            </button>
+          </div>
+        </header>
+
+        <section class="statusbar card">
+          <div class="status-copy">
+            <span id="status-dot" class="status-dot"></span>
+            <div>
+              <strong id="status-title">Connecting to tracker</strong>
+              <p id="status-detail" class="muted">
+                Starting automatic tracking after sign-in.
+              </p>
+            </div>
+          </div>
+        </section>
+
+        <div class="map-wrap">
+          <div id="map" aria-label="Sender location map"></div>
+          <button id="recenter" class="map-button" type="button"
+            title="Recenter on sender" aria-label="Recenter on sender">
+            ◎
+          </button>
+        </div>
+
+        <footer class="location-info card">
+          <div>
+            <p class="eyebrow">SENDER LOCATION</p>
+            <strong id="coordinates">Waiting for location</strong>
+            <p id="location-updated" class="muted">
+              The sender’s position will appear here.
+            </p>
+          </div>
+          <div class="speed">
+            <strong id="speed">—</strong>
+            <span>km/h</span>
+          </div>
+        </footer>
+        <p id="tracker-error" class="error tracker-error" role="alert"
+          hidden></p>
+      </section>
+    </main>
+  </body>
+</html>
