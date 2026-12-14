@@ -9,10 +9,10 @@
       rel="stylesheet"
       href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
     >
-    <link rel="stylesheet" href="styles.css?v=pulse-steady-1">
+    <link rel="stylesheet" href="styles.css?v=autofollow-1">
     <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
     <script src="config.js"></script>
-    <script src="app.js?v=pulse-steady-1" defer></script>
+    <script src="app.js?v=autofollow-1" defer></script>
   </head>
   <body>
     <main class="shell">
@@ -70,6 +70,10 @@
 
         <div class="map-wrap">
           <div id="map" aria-label="Sender location map"></div>
+          <button id="follow-toggle" class="map-button follow-toggle"
+            type="button" aria-pressed="true" title="Pause automatic map following">
+            Follow: On
+          </button>
           <button id="recenter" class="map-button" type="button"
             title="Recenter on sender" aria-label="Recenter on sender">
             ◎

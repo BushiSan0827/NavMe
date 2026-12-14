@@ -347,6 +347,16 @@ input:focus {
   font-size: 24px;
 }
 
+.follow-toggle {
+  right: auto;
+  left: 14px;
+  width: auto;
+  padding: 0 12px;
+  color: #142526;
+  font-size: 13px;
+  font-weight: 700;
+}
+
 .location-info {
   min-height: 88px;
   padding: 17px 20px;

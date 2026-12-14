@@ -15,6 +15,7 @@
   const locationUpdated = document.querySelector('#location-updated');
   const speed = document.querySelector('#speed');
   const recenterButton = document.querySelector('#recenter');
+  const followToggle = document.querySelector('#follow-toggle');
 
   const trackerSessionStorageKey = 'navme-tracker-session';
   const heartbeatIntervalMs = 5000;
@@ -35,6 +36,7 @@
   let refreshPromise = null;
   let map = null;
   let marker = null;
+  let autoFollow = true;
   let hasCenteredOnSender = false;
   let latestPoint = null;
 
@@ -227,9 +229,28 @@
       maxZoom: 19,
       attribution: '&copy; OpenStreetMap contributors',
     }).addTo(map);
+    map.on('dragstart', () => {
+      if (!autoFollow) return;
+      autoFollow = false;
+      updateFollowToggle();
+    });
     recenterButton.addEventListener('click', () => {
       void recenterAndRefresh();
     });
+    followToggle.addEventListener('click', () => {
+      autoFollow = !autoFollow;
+      updateFollowToggle();
+      if (autoFollow) centerOnSender();
+    });
+    updateFollowToggle();
+  }
+
+  function updateFollowToggle() {
+    followToggle.textContent = `Follow: ${autoFollow ? 'On' : 'Off'}`;
+    followToggle.setAttribute('aria-pressed', String(autoFollow));
+    followToggle.title = autoFollow
+      ? 'Pause automatic map following'
+      : 'Resume automatic map following';
   }
 
   function centerOnSender() {
@@ -239,6 +260,8 @@
   }
 
   async function recenterAndRefresh() {
+    autoFollow = true;
+    updateFollowToggle();
     centerOnSender();
     if (!user || !monitoringStarted) return;
     const wasTracking = trackerActive;
@@ -328,6 +351,8 @@
     if (!hasCenteredOnSender) {
       map.setView(latestPoint, 15);
       hasCenteredOnSender = true;
+    } else if (autoFollow) {
+      map.panTo(latestPoint, { animate: true });
     }
   }
 
