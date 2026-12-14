@@ -20,7 +20,7 @@
   const heartbeatIntervalMs = 5000;
   const heartbeatTimeoutMs = 60000;
   const senderLeaseTimeoutMs = 60000;
-  const liveLocationWindowMs = 15000;
+  const liveLocationWindowMs = senderLeaseTimeoutMs;
   let user = null;
   let trackerActive = false;
   let monitoringStarted = false;

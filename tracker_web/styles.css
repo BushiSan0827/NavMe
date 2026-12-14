@@ -293,6 +293,10 @@ input:focus {
   animation: sender-location-pulse 1.7s ease-out infinite;
 }
 
+.sender-location-marker.is-live .sender-location-dot {
+  animation: sender-location-breathe 1.7s ease-in-out infinite;
+}
+
 @keyframes sender-location-pulse {
   0% {
     transform: scale(0.55);
@@ -305,11 +309,26 @@ input:focus {
   }
 }
 
+@keyframes sender-location-breathe {
+  0%,
+  100% {
+    transform: scale(1);
+  }
+
+  50% {
+    transform: scale(1.16);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .sender-location-marker.is-live .sender-location-pulse::before {
     animation: none;
     transform: scale(1.6);
     opacity: 0.45;
+  }
+
+  .sender-location-marker.is-live .sender-location-dot {
+    animation: none;
   }
 }
 
