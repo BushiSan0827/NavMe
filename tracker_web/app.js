@@ -17,13 +17,16 @@
   const recenterButton = document.querySelector('#recenter');
 
   const heartbeatIntervalMs = 5000;
+  const heartbeatTimeoutMs = 20000;
   const senderLeaseTimeoutMs = 45000;
   let user = null;
   let trackerActive = false;
   let monitoringStarted = false;
   let heartbeatInFlight = false;
   let heartbeatTimer = null;
+  let heartbeatHealthTimer = null;
   let locationTimer = null;
+  let lastHeartbeatAt = null;
   let heartbeatWrite = Promise.resolve();
   let locationRequestInFlight = false;
   let refreshPromise = null;
@@ -280,6 +283,33 @@
     }
   }
 
+  function checkHeartbeatFreshness() {
+    if (
+      !monitoringStarted ||
+      !trackerActive ||
+      lastHeartbeatAt === null ||
+      Date.now() - lastHeartbeatAt < heartbeatTimeoutMs
+    ) {
+      return;
+    }
+
+    setTrackingActive(false);
+    statusTitle.textContent = 'Tracker connection paused';
+    statusDetail.textContent = 'Reconnecting to Firebase…';
+  }
+
+  function resumeTrackingWhenVisible() {
+    if (
+      document.visibilityState !== 'visible' ||
+      !monitoringStarted ||
+      !user
+    ) {
+      return;
+    }
+
+    void sendHeartbeat();
+  }
+
   async function refreshSender() {
     if (!user || !trackerActive || locationRequestInFlight) return;
     locationRequestInFlight = true;
@@ -311,11 +341,17 @@
     const wasActive = trackerActive;
     heartbeatWrite = writePresence(true)
       .then(async () => {
+        lastHeartbeatAt = Date.now();
         setTrackingActive(true);
         clearError(trackerError);
         if (!wasActive) await refreshSender();
       })
-      .catch((error) => showError(trackerError, error));
+      .catch((error) => {
+        setTrackingActive(false);
+        statusTitle.textContent = 'Tracker connection error';
+        statusDetail.textContent = 'Retrying the tracker heartbeat…';
+        showError(trackerError, error);
+      });
     heartbeatWrite = heartbeatWrite.finally(() => {
       heartbeatInFlight = false;
     });
@@ -326,7 +362,12 @@
     if (monitoringStarted) return;
     monitoringStarted = true;
     clearError(trackerError);
+    lastHeartbeatAt = null;
     heartbeatTimer = window.setInterval(sendHeartbeat, heartbeatIntervalMs);
+    heartbeatHealthTimer = window.setInterval(
+      checkHeartbeatFreshness,
+      heartbeatIntervalMs,
+    );
     locationTimer = window.setInterval(refreshSender, 2000);
     void sendHeartbeat();
   }
@@ -334,10 +375,13 @@
   async function stopTracking() {
     if (!monitoringStarted) return;
     window.clearInterval(heartbeatTimer);
+    window.clearInterval(heartbeatHealthTimer);
     window.clearInterval(locationTimer);
     heartbeatTimer = null;
+    heartbeatHealthTimer = null;
     locationTimer = null;
     monitoringStarted = false;
+    lastHeartbeatAt = null;
     setTrackingActive(false);
     try {
       await heartbeatWrite;
@@ -365,8 +409,10 @@
     user = null;
     trackerActive = false;
     window.clearInterval(heartbeatTimer);
+    window.clearInterval(heartbeatHealthTimer);
     window.clearInterval(locationTimer);
     heartbeatTimer = null;
+    heartbeatHealthTimer = null;
     locationTimer = null;
     trackerPanel.hidden = true;
     loginPanel.hidden = false;
@@ -399,12 +445,17 @@
     void signOut();
   });
 
+  document.addEventListener('visibilitychange', resumeTrackingWhenVisible);
+  window.addEventListener('focus', resumeTrackingWhenVisible);
+
   window.addEventListener('pagehide', () => {
     if (monitoringStarted && user) {
       monitoringStarted = false;
       trackerActive = false;
       window.clearInterval(heartbeatTimer);
+      window.clearInterval(heartbeatHealthTimer);
       window.clearInterval(locationTimer);
+      lastHeartbeatAt = null;
       void heartbeatWrite.then(() => writePresence(false, true));
     }
   });
