@@ -191,12 +191,19 @@
   }
 
   function formatAge(timestamp) {
-    const ageSeconds = Math.max(
+    if (lastHeartbeatServerAt === null || lastHeartbeatMonotonic === null) {
+      throw new Error('Tracker server time is not available.');
+    }
+    const ageMilliseconds = Math.max(
       0,
-      Math.floor((Date.now() - new Date(timestamp).getTime()) / 1000),
+      lastHeartbeatServerAt -
+        timestamp.getTime() +
+        performance.now() -
+        lastHeartbeatMonotonic,
     );
-    if (ageSeconds < 2) return 'Updated just now';
-    return `Updated ${ageSeconds} seconds ago`;
+    const ageMinutes = Math.floor(ageMilliseconds / 60000);
+    if (ageMinutes === 0) return 'Updated just now';
+    return `Updated ${ageMinutes} min${ageMinutes === 1 ? '' : 's'} ago`;
   }
 
   function renderLocation(location, senderActive) {
