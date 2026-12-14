@@ -17,8 +17,8 @@
   const recenterButton = document.querySelector('#recenter');
 
   const heartbeatIntervalMs = 5000;
-  const heartbeatTimeoutMs = 20000;
-  const senderLeaseTimeoutMs = 45000;
+  const heartbeatTimeoutMs = 60000;
+  const senderLeaseTimeoutMs = 60000;
   let user = null;
   let trackerActive = false;
   let monitoringStarted = false;
@@ -26,7 +26,8 @@
   let heartbeatTimer = null;
   let heartbeatHealthTimer = null;
   let locationTimer = null;
-  let lastHeartbeatAt = null;
+  let lastHeartbeatMonotonic = null;
+  let lastHeartbeatServerAt = null;
   let heartbeatWrite = Promise.resolve();
   let locationRequestInFlight = false;
   let refreshPromise = null;
@@ -159,12 +160,12 @@
   }
 
   async function writePresence(active, keepalive = false) {
-    await databaseRequest('trackingRequest', {
+    return databaseRequest('trackingRequest', {
       method: 'PUT',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({
         active,
-        heartbeatAt: Date.now(),
+        heartbeatAt: { '.sv': 'timestamp' },
       }),
       keepalive,
     });
@@ -287,8 +288,8 @@
     if (
       !monitoringStarted ||
       !trackerActive ||
-      lastHeartbeatAt === null ||
-      Date.now() - lastHeartbeatAt < heartbeatTimeoutMs
+      lastHeartbeatMonotonic === null ||
+      performance.now() - lastHeartbeatMonotonic < heartbeatTimeoutMs
     ) {
       return;
     }
@@ -318,8 +319,10 @@
         databaseRequest('sharingSession'),
         databaseRequest('location'),
       ]);
-      const age = lease && typeof lease.heartbeatAt === 'number'
-        ? Date.now() - lease.heartbeatAt
+      const age = lease &&
+          typeof lease.heartbeatAt === 'number' &&
+          lastHeartbeatServerAt !== null
+        ? lastHeartbeatServerAt - lease.heartbeatAt
         : Number.POSITIVE_INFINITY;
       const senderActive =
         typeof lease?.sessionId === 'string' &&
@@ -340,8 +343,12 @@
     heartbeatInFlight = true;
     const wasActive = trackerActive;
     heartbeatWrite = writePresence(true)
-      .then(async () => {
-        lastHeartbeatAt = Date.now();
+      .then(async (presence) => {
+        if (typeof presence?.heartbeatAt !== 'number') {
+          throw new Error('Firebase did not return tracker server time.');
+        }
+        lastHeartbeatMonotonic = performance.now();
+        lastHeartbeatServerAt = presence.heartbeatAt;
         setTrackingActive(true);
         clearError(trackerError);
         if (!wasActive) await refreshSender();
@@ -362,7 +369,8 @@
     if (monitoringStarted) return;
     monitoringStarted = true;
     clearError(trackerError);
-    lastHeartbeatAt = null;
+    lastHeartbeatMonotonic = null;
+    lastHeartbeatServerAt = null;
     heartbeatTimer = window.setInterval(sendHeartbeat, heartbeatIntervalMs);
     heartbeatHealthTimer = window.setInterval(
       checkHeartbeatFreshness,
@@ -381,7 +389,8 @@
     heartbeatHealthTimer = null;
     locationTimer = null;
     monitoringStarted = false;
-    lastHeartbeatAt = null;
+    lastHeartbeatMonotonic = null;
+    lastHeartbeatServerAt = null;
     setTrackingActive(false);
     try {
       await heartbeatWrite;
@@ -455,7 +464,8 @@
       window.clearInterval(heartbeatTimer);
       window.clearInterval(heartbeatHealthTimer);
       window.clearInterval(locationTimer);
-      lastHeartbeatAt = null;
+      lastHeartbeatMonotonic = null;
+      lastHeartbeatServerAt = null;
       void heartbeatWrite.then(() => writePresence(false, true));
     }
   });
