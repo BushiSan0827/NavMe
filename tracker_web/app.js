@@ -6,7 +6,6 @@
   const loginButton = loginForm.querySelector('button[type="submit"]');
   const loginError = document.querySelector('#login-error');
   const trackerError = document.querySelector('#tracker-error');
-  const trackingToggle = document.querySelector('#tracking-toggle');
   const signOutButton = document.querySelector('#sign-out');
   const statusTitle = document.querySelector('#status-title');
   const statusDetail = document.querySelector('#status-detail');
@@ -21,6 +20,8 @@
   const senderLeaseTimeoutMs = 45000;
   let user = null;
   let trackerActive = false;
+  let monitoringStarted = false;
+  let heartbeatInFlight = false;
   let heartbeatTimer = null;
   let locationTimer = null;
   let heartbeatWrite = Promise.resolve();
@@ -250,10 +251,10 @@
   }
 
   function renderStatus(senderActive, location) {
-    statusDot.classList.toggle('active', trackerActive && senderActive);
+    statusDot.classList.toggle('active', trackerActive);
     if (!trackerActive) {
-      statusTitle.textContent = 'Tracker is off';
-      statusDetail.textContent = 'Start tracking to connect to the sender.';
+      statusTitle.textContent = 'Connecting to tracker';
+      statusDetail.textContent = 'Starting automatic tracking after sign-in.';
       return;
     }
     if (!senderActive) {
@@ -272,12 +273,10 @@
 
   function setTrackingActive(active) {
     trackerActive = active;
-    trackingToggle.textContent = active ? 'Stop tracking' : 'Start tracking';
-    trackingToggle.classList.toggle('stop', active);
     statusDot.classList.toggle('active', active);
     if (!active) {
-      statusTitle.textContent = 'Tracker is off';
-      statusDetail.textContent = 'Start tracking to connect to the sender.';
+      statusTitle.textContent = 'Connecting to tracker';
+      statusDetail.textContent = 'Starting automatic tracking after sign-in.';
     }
   }
 
@@ -307,43 +306,38 @@
   }
 
   async function sendHeartbeat() {
-    if (!trackerActive || !user) return;
-    heartbeatWrite = heartbeatWrite
+    if (!user || heartbeatInFlight) return;
+    heartbeatInFlight = true;
+    const wasActive = trackerActive;
+    heartbeatWrite = writePresence(true)
       .then(async () => {
-        if (trackerActive && user) await writePresence(true);
+        setTrackingActive(true);
+        clearError(trackerError);
+        if (!wasActive) await refreshSender();
       })
-      .then(() => clearError(trackerError))
       .catch((error) => showError(trackerError, error));
+    heartbeatWrite = heartbeatWrite.finally(() => {
+      heartbeatInFlight = false;
+    });
     await heartbeatWrite;
   }
 
-  async function startTracking() {
-    if (trackerActive || trackingToggle.disabled) return;
-    trackingToggle.disabled = true;
-    signOutButton.disabled = true;
+  function beginTracking() {
+    if (monitoringStarted) return;
+    monitoringStarted = true;
     clearError(trackerError);
-    try {
-      await writePresence(true);
-      setTrackingActive(true);
-      await refreshSender();
-      heartbeatTimer = window.setInterval(sendHeartbeat, heartbeatIntervalMs);
-      locationTimer = window.setInterval(refreshSender, 2000);
-    } catch (error) {
-      showError(trackerError, error);
-    } finally {
-      trackingToggle.disabled = false;
-      signOutButton.disabled = false;
-    }
+    heartbeatTimer = window.setInterval(sendHeartbeat, heartbeatIntervalMs);
+    locationTimer = window.setInterval(refreshSender, 2000);
+    void sendHeartbeat();
   }
 
   async function stopTracking() {
-    if (!trackerActive || trackingToggle.disabled) return;
-    trackingToggle.disabled = true;
-    signOutButton.disabled = true;
+    if (!monitoringStarted) return;
     window.clearInterval(heartbeatTimer);
     window.clearInterval(locationTimer);
     heartbeatTimer = null;
     locationTimer = null;
+    monitoringStarted = false;
     setTrackingActive(false);
     try {
       await heartbeatWrite;
@@ -352,9 +346,6 @@
       clearError(trackerError);
     } catch (error) {
       showError(trackerError, error);
-    } finally {
-      trackingToggle.disabled = false;
-      signOutButton.disabled = false;
     }
   }
 
@@ -365,10 +356,12 @@
     accountEmail.textContent = user.email;
     window.setTimeout(() => map.invalidateSize(), 0);
     setTrackingActive(false);
+    beginTracking();
   }
 
   async function signOut() {
-    if (trackerActive) await stopTracking();
+    signOutButton.disabled = true;
+    await stopTracking();
     user = null;
     trackerActive = false;
     window.clearInterval(heartbeatTimer);
@@ -380,6 +373,7 @@
     loginForm.reset();
     clearError(loginError);
     clearError(trackerError);
+    signOutButton.disabled = false;
   }
 
   loginForm.addEventListener('submit', async (event) => {
@@ -401,23 +395,17 @@
     }
   });
 
-  trackingToggle.addEventListener('click', () => {
-    if (trackerActive) {
-      void stopTracking();
-    } else {
-      void startTracking();
-    }
-  });
   signOutButton.addEventListener('click', () => {
     void signOut();
   });
 
   window.addEventListener('pagehide', () => {
-    if (trackerActive && user) {
+    if (monitoringStarted && user) {
+      monitoringStarted = false;
       trackerActive = false;
       window.clearInterval(heartbeatTimer);
       window.clearInterval(locationTimer);
-      void writePresence(false, true);
+      void heartbeatWrite.then(() => writePresence(false, true));
     }
   });
 

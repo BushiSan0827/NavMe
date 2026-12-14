@@ -129,14 +129,6 @@ input:focus {
   background: #066b76;
 }
 
-.primary.stop {
-  background: #a03228;
-}
-
-.primary.stop:hover {
-  background: #84281f;
-}
-
 .primary:disabled {
   cursor: wait;
   opacity: 0.6;
