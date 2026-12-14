@@ -19,6 +19,7 @@
   const heartbeatIntervalMs = 5000;
   const heartbeatTimeoutMs = 60000;
   const senderLeaseTimeoutMs = 60000;
+  const liveLocationWindowMs = 15000;
   let user = null;
   let trackerActive = false;
   let monitoringStarted = false;
@@ -190,17 +191,21 @@
     hasCenteredOnSender = true;
   }
 
-  function formatAge(timestamp) {
+  function locationAgeMilliseconds(timestamp) {
     if (lastHeartbeatServerAt === null || lastHeartbeatMonotonic === null) {
       throw new Error('Tracker server time is not available.');
     }
-    const ageMilliseconds = Math.max(
+    return Math.max(
       0,
       lastHeartbeatServerAt -
         timestamp.getTime() +
         performance.now() -
         lastHeartbeatMonotonic,
     );
+  }
+
+  function formatAge(timestamp) {
+    const ageMilliseconds = locationAgeMilliseconds(timestamp);
     const ageMinutes = Math.floor(ageMilliseconds / 60000);
     if (ageMinutes === 0) return 'Updated just now';
     return `Updated ${ageMinutes} min${ageMinutes === 1 ? '' : 's'} ago`;
@@ -247,13 +252,22 @@
     if (marker) {
       marker.setLatLng(latestPoint);
     } else {
-      marker = L.circleMarker(latestPoint, {
-        radius: 10,
-        color: '#ffffff',
-        weight: 3,
-        fillColor: '#087f8c',
-        fillOpacity: 1,
+      marker = L.marker(latestPoint, {
+        icon: L.divIcon({
+          className: 'sender-location-marker',
+          html: '<span class="sender-location-pulse" aria-hidden="true"><span class="sender-location-dot"></span></span>',
+          iconSize: [32, 32],
+          iconAnchor: [16, 16],
+        }),
+        title: 'Live sender location',
       }).addTo(map);
+    }
+    const markerElement = marker.getElement();
+    if (markerElement) {
+      markerElement.classList.toggle(
+        'is-live',
+        locationAgeMilliseconds(timestamp) <= liveLocationWindowMs,
+      );
     }
     if (!hasCenteredOnSender) {
       map.setView(latestPoint, 15);
