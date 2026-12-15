@@ -34,11 +34,15 @@
   let heartbeatInFlight = false;
   let heartbeatTimer = null;
   let heartbeatHealthTimer = null;
-  let locationTimer = null;
+  let senderStatusTimer = null;
+  let realtimeTokenTimer = null;
+  let realtimeSource = null;
+  let realtimeConnectPromise = null;
+  let realtimeUserData = null;
   let lastHeartbeatMonotonic = null;
   let lastHeartbeatServerAt = null;
   let heartbeatWrite = Promise.resolve();
-  let locationRequestInFlight = false;
+  let reconnectTimer = null;
   let refreshPromise = null;
   let map = null;
   let marker = null;
@@ -133,7 +137,7 @@
 
   function persistUserSession() {
     if (!user) throw new Error('Sign in to continue.');
-    localStorage.setItem(
+    sessionStorage.setItem(
       trackerSessionStorageKey,
       JSON.stringify({
         uid: user.uid,
@@ -144,14 +148,14 @@
   }
 
   function restoreUserSession() {
-    const savedSession = localStorage.getItem(trackerSessionStorageKey);
+    const savedSession = sessionStorage.getItem(trackerSessionStorageKey);
     if (savedSession === null) return;
 
     let session;
     try {
       session = JSON.parse(savedSession);
     } catch {
-      localStorage.removeItem(trackerSessionStorageKey);
+      sessionStorage.removeItem(trackerSessionStorageKey);
       throw new Error('Saved sign-in is invalid. Please sign in again.');
     }
 
@@ -160,7 +164,7 @@
       typeof session.email !== 'string' ||
       typeof session.refreshToken !== 'string'
     ) {
-      localStorage.removeItem(trackerSessionStorageKey);
+      sessionStorage.removeItem(trackerSessionStorageKey);
       throw new Error('Saved sign-in is invalid. Please sign in again.');
     }
 
@@ -469,15 +473,11 @@
     hasCenteredOnSender = true;
   }
 
-  async function recenterAndRefresh() {
+  function recenterAndRefresh() {
     autoFollow = true;
     updateFollowToggle();
     centerOnSender();
-    if (!user || !monitoringStarted) return;
-    const wasTracking = trackerActive;
-    await sendHeartbeat();
-    if (wasTracking) await refreshSender();
-    centerOnSender();
+    renderRealtimeSenderState();
   }
 
   function locationAgeMilliseconds(timestamp) {
@@ -495,8 +495,10 @@
 
   function formatAge(timestamp) {
     const ageMilliseconds = locationAgeMilliseconds(timestamp);
+    const ageSeconds = Math.floor(ageMilliseconds / 1000);
+    if (ageSeconds < 10) return 'Updated just now';
+    if (ageSeconds < 60) return `Updated ${ageSeconds}s ago`;
     const ageMinutes = Math.floor(ageMilliseconds / 60000);
-    if (ageMinutes === 0) return 'Updated just now';
     return `Updated ${ageMinutes} min${ageMinutes === 1 ? '' : 's'} ago`;
   }
 
@@ -520,6 +522,9 @@
     const lat = Number(location.latitude);
     const lng = Number(location.longitude);
     const speedKmh = Number(location.speedKmh);
+    const accuracyMeters = location.accuracyMeters == null
+      ? null
+      : Number(location.accuracyMeters);
     const timestamp = new Date(location.timestamp);
     if (
       !Number.isFinite(lat) ||
@@ -529,14 +534,24 @@
       lng < -180 ||
       lng > 180 ||
       !Number.isFinite(speedKmh) ||
+      (accuracyMeters !== null &&
+        (!Number.isFinite(accuracyMeters) || accuracyMeters < 0)) ||
       Number.isNaN(timestamp.getTime())
     ) {
       throw new Error('The sender location data is invalid.');
     }
 
+    const hasMoved =
+      !latestPoint || latestPoint[0] !== lat || latestPoint[1] !== lng;
     latestPoint = [lat, lng];
     coordinates.textContent = `${lat.toFixed(5)}, ${lng.toFixed(5)}`;
-    locationUpdated.textContent = formatAge(timestamp);
+    const accuracyLabel = accuracyMeters === null
+      ? 'Accuracy unavailable'
+      : `±${Math.round(accuracyMeters)} m accuracy`;
+    const age = locationAgeMilliseconds(timestamp);
+    const freshnessLabel = age > liveLocationWindowMs ? ' · possibly stale' : '';
+    locationUpdated.textContent =
+      `${formatAge(timestamp)}${freshnessLabel} · ${accuracyLabel}`;
     speed.textContent = Math.max(0, speedKmh).toFixed(1);
     if (marker) {
       marker.setLatLng(latestPoint);
@@ -561,7 +576,7 @@
     if (!hasCenteredOnSender) {
       map.setView(latestPoint, 15);
       hasCenteredOnSender = true;
-    } else if (autoFollow) {
+    } else if (autoFollow && hasMoved) {
       map.panTo(latestPoint, { animate: true });
     }
   }
@@ -580,10 +595,16 @@
       return;
     }
     statusTitle.textContent = location
-      ? 'Receiving live location'
+      ? locationAgeMilliseconds(new Date(location.timestamp)) >
+        liveLocationWindowMs
+        ? 'Location may be outdated'
+        : 'Receiving live location'
       : 'Sender connected';
     statusDetail.textContent = location
-      ? 'Location updates arrive about every 5 seconds.'
+      ? locationAgeMilliseconds(new Date(location.timestamp)) >
+        liveLocationWindowMs
+        ? 'No recent GPS fix has arrived. Check the sender device.'
+        : 'Location updates arrive live as the sender reports a new fix.'
       : 'Waiting for the sender’s first GPS fix.';
   }
 
@@ -593,6 +614,7 @@
     if (!active) {
       statusTitle.textContent = 'Connecting to tracker';
       statusDetail.textContent = 'Starting automatic tracking after sign-in.';
+      renderLocation(null, false);
     }
   }
 
@@ -623,31 +645,210 @@
     void sendHeartbeat();
   }
 
-  async function refreshSender() {
-    if (!user || !trackerActive || locationRequestInFlight) return;
-    locationRequestInFlight = true;
+  function estimatedServerTime() {
+    if (lastHeartbeatServerAt === null || lastHeartbeatMonotonic === null) {
+      return null;
+    }
+    return lastHeartbeatServerAt + performance.now() - lastHeartbeatMonotonic;
+  }
+
+  function renderRealtimeSenderState() {
+    if (!monitoringStarted || !trackerActive) return;
+    const serverNow = estimatedServerTime();
+    const lease = realtimeUserData?.sharingSession;
+    const leaseAge = lease &&
+        typeof lease.heartbeatAt === 'number' &&
+        serverNow !== null
+      ? serverNow - lease.heartbeatAt
+      : Number.POSITIVE_INFINITY;
+    const senderActive =
+      typeof lease?.sessionId === 'string' &&
+      leaseAge >= -senderLeaseTimeoutMs &&
+      leaseAge < senderLeaseTimeoutMs;
+    const location = realtimeUserData?.location ?? null;
+
     try {
-      const [lease, location] = await Promise.all([
-        databaseRequest('sharingSession'),
-        databaseRequest('location'),
-      ]);
-      const age = lease &&
-          typeof lease.heartbeatAt === 'number' &&
-          lastHeartbeatServerAt !== null
-        ? lastHeartbeatServerAt - lease.heartbeatAt
-        : Number.POSITIVE_INFINITY;
-      const senderActive =
-        typeof lease?.sessionId === 'string' &&
-        age >= -senderLeaseTimeoutMs &&
-        age < senderLeaseTimeoutMs;
       renderLocation(location, senderActive);
       renderStatus(senderActive, location);
+    } catch (error) {
+      showError(trackerError, error);
+    }
+  }
+
+  function setRealtimeValue(path, value) {
+    const segments = path.split('/').filter(Boolean);
+    if (segments.length === 0) {
+      const data = value && typeof value === 'object' && !Array.isArray(value)
+        ? value
+        : {};
+      realtimeUserData = Object.assign(Object.create(null), {
+        sharingSession: data.sharingSession ?? null,
+        location: data.location ?? null,
+      });
+      return realtimeUserData;
+    }
+
+    const root = segments[0];
+    if (!['sharingSession', 'location'].includes(root) || segments.length > 2) {
+      return realtimeUserData;
+    }
+    if (realtimeUserData === null) {
+      realtimeUserData = Object.create(null);
+    }
+    if (segments.length === 1) {
+      if (value === null) {
+        delete realtimeUserData[root];
+      } else {
+        realtimeUserData[root] = value;
+      }
+    } else {
+      const child = Object.assign(
+        Object.create(null),
+        realtimeUserData[root] ?? {},
+      );
+      if (value === null) {
+        delete child[segments[1]];
+      } else {
+        child[segments[1]] = value;
+      }
+      realtimeUserData[root] = child;
+    }
+    return realtimeUserData;
+  }
+
+  function handleRealtimeUpdate(type, event) {
+    try {
+      const update = JSON.parse(event.data);
+      if (typeof update?.path !== 'string') {
+        throw new Error('Firebase returned an invalid live update.');
+      }
+      if (type === 'put') {
+        realtimeUserData = setRealtimeValue(update.path, update.data);
+      } else if (type === 'patch' && update.data &&
+          typeof update.data === 'object' && !Array.isArray(update.data)) {
+        const basePath = update.path.replace(/\/$/, '');
+        for (const [path, value] of Object.entries(update.data)) {
+          realtimeUserData = setRealtimeValue(
+            `${basePath}/${path}`,
+            value,
+          );
+        }
+      }
+      renderRealtimeSenderState();
       clearError(trackerError);
     } catch (error) {
       showError(trackerError, error);
-    } finally {
-      locationRequestInFlight = false;
     }
+  }
+
+  function closeRealtimeSource() {
+    if (realtimeSource) {
+      realtimeSource.close();
+      realtimeSource = null;
+    }
+    window.clearTimeout(realtimeTokenTimer);
+    realtimeTokenTimer = null;
+  }
+
+  function scheduleRealtimeTokenRefresh() {
+    window.clearTimeout(realtimeTokenTimer);
+    if (!user || !monitoringStarted) return;
+    const refreshInMs = Math.max(1000, user.expiresAt - Date.now() - 60000);
+    realtimeTokenTimer = window.setTimeout(
+      refreshRealtimeToken,
+      refreshInMs,
+    );
+  }
+
+  async function refreshRealtimeToken() {
+    if (!user || !monitoringStarted) return;
+    try {
+      await idToken();
+      if (!user || !monitoringStarted) return;
+      closeRealtimeSource();
+      await connectRealtimeUpdates();
+    } catch (error) {
+      showError(trackerError, error);
+      realtimeTokenTimer = window.setTimeout(
+        refreshRealtimeToken,
+        heartbeatIntervalMs * 3,
+      );
+    }
+  }
+
+  function scheduleRealtimeReconnect() {
+    if (!user || !monitoringStarted || reconnectTimer !== null) return;
+    reconnectTimer = window.setTimeout(() => {
+      reconnectTimer = null;
+      user.expiresAt = 0;
+      void connectRealtimeUpdates().catch((error) => {
+        showError(trackerError, error);
+        scheduleRealtimeReconnect();
+      });
+    }, heartbeatIntervalMs * 3);
+  }
+
+  async function connectRealtimeUpdates() {
+    if (!user || !monitoringStarted || realtimeConnectPromise) return;
+    realtimeConnectPromise = (async () => {
+      const token = await idToken();
+      if (!user || !monitoringStarted) return;
+      closeRealtimeSource();
+      const base = config.databaseURL.replace(/\/+$/, '');
+      const uid = encodeURIComponent(user.uid);
+      const url = new URL(`${base}/users/${uid}.json`);
+      url.searchParams.set('auth', token);
+      if (typeof EventSource !== 'function') {
+        throw new Error('This browser does not support live database updates.');
+      }
+      const source = new EventSource(url);
+      realtimeSource = source;
+      source.addEventListener('put', (event) => {
+        handleRealtimeUpdate('put', event);
+      });
+      source.addEventListener('patch', (event) => {
+        handleRealtimeUpdate('patch', event);
+      });
+      source.addEventListener('auth_revoked', () => {
+        if (realtimeSource !== source) return;
+        closeRealtimeSource();
+        user.expiresAt = 0;
+        void connectRealtimeUpdates().catch((error) => {
+          showError(trackerError, error);
+          scheduleRealtimeReconnect();
+        });
+      });
+      source.addEventListener('cancel', (event) => {
+        source.close();
+        if (realtimeSource === source) realtimeSource = null;
+        showError(
+          trackerError,
+          `Firebase stopped live updates: ${event.data || 'access denied'}`,
+        );
+      });
+      source.onopen = () => {
+        if (realtimeSource !== source) return;
+        window.clearTimeout(reconnectTimer);
+        reconnectTimer = null;
+        scheduleRealtimeTokenRefresh();
+        clearError(trackerError);
+        renderRealtimeSenderState();
+      };
+      source.onerror = () => {
+        if (realtimeSource !== source) return;
+        if (source.readyState === EventSource.CLOSED) {
+          closeRealtimeSource();
+          showError(trackerError, 'Live updates disconnected. Reconnecting…');
+          scheduleRealtimeReconnect();
+        } else {
+          showError(trackerError, 'Live updates disconnected. Reconnecting…');
+        }
+      };
+      scheduleRealtimeTokenRefresh();
+    })().finally(() => {
+      realtimeConnectPromise = null;
+    });
+    await realtimeConnectPromise;
   }
 
   async function sendHeartbeat() {
@@ -663,7 +864,7 @@
         lastHeartbeatServerAt = presence.heartbeatAt;
         setTrackingActive(true);
         clearError(trackerError);
-        if (!wasActive) await refreshSender();
+        if (!wasActive) renderRealtimeSenderState();
       })
       .catch((error) => {
         setTrackingActive(false);
@@ -688,21 +889,31 @@
       checkHeartbeatFreshness,
       heartbeatIntervalMs,
     );
-    locationTimer = window.setInterval(refreshSender, 2000);
+    senderStatusTimer = window.setInterval(
+      renderRealtimeSenderState,
+      heartbeatIntervalMs,
+    );
     void sendHeartbeat();
+    void connectRealtimeUpdates().catch((error) => {
+      showError(trackerError, error);
+      scheduleRealtimeReconnect();
+    });
   }
 
   async function stopTracking() {
     if (!monitoringStarted) return;
     window.clearInterval(heartbeatTimer);
     window.clearInterval(heartbeatHealthTimer);
-    window.clearInterval(locationTimer);
+    window.clearInterval(senderStatusTimer);
     heartbeatTimer = null;
     heartbeatHealthTimer = null;
-    locationTimer = null;
+    senderStatusTimer = null;
     monitoringStarted = false;
     lastHeartbeatMonotonic = null;
     lastHeartbeatServerAt = null;
+    window.clearTimeout(reconnectTimer);
+    reconnectTimer = null;
+    closeRealtimeSource();
     setTrackingActive(false);
     try {
       await heartbeatWrite;
@@ -726,18 +937,20 @@
 
   async function signOut() {
     signOutButton.disabled = true;
+    sessionStorage.removeItem(trackerSessionStorageKey);
     localStorage.removeItem(trackerSessionStorageKey);
     stopTrackerLocation('');
     await stopTracking();
+    sessionStorage.removeItem(trackerSessionStorageKey);
     localStorage.removeItem(trackerSessionStorageKey);
     user = null;
     trackerActive = false;
     window.clearInterval(heartbeatTimer);
     window.clearInterval(heartbeatHealthTimer);
-    window.clearInterval(locationTimer);
+    window.clearInterval(senderStatusTimer);
     heartbeatTimer = null;
     heartbeatHealthTimer = null;
-    locationTimer = null;
+    senderStatusTimer = null;
     trackerPanel.hidden = true;
     loginPanel.hidden = false;
     loginForm.reset();
@@ -783,7 +996,10 @@
       trackerActive = false;
       window.clearInterval(heartbeatTimer);
       window.clearInterval(heartbeatHealthTimer);
-      window.clearInterval(locationTimer);
+      window.clearInterval(senderStatusTimer);
+      window.clearTimeout(reconnectTimer);
+      reconnectTimer = null;
+      closeRealtimeSource();
       lastHeartbeatMonotonic = null;
       lastHeartbeatServerAt = null;
       void heartbeatWrite.then(() => writePresence(false, true));
@@ -791,6 +1007,7 @@
   });
 
   try {
+    localStorage.removeItem(trackerSessionStorageKey);
     ensureConfigured();
     restoreUserSession();
   } catch (error) {
