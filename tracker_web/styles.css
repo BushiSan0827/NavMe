@@ -409,6 +409,37 @@ input:focus {
   font-weight: 700;
 }
 
+.map-layer-control {
+  position: absolute;
+  z-index: 500;
+  top: 14px;
+  right: 64px;
+  margin: 0;
+}
+
+.map-layer-control select {
+  width: 150px;
+  height: 42px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 12px;
+  background: #fff;
+  box-shadow: 0 2px 12px rgb(20 37 38 / 16%);
+  color: #142526;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  clip-path: inset(50%);
+}
+
 .tracker-location-status {
   margin: 8px 4px 0;
   font-size: 12px;

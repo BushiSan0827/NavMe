@@ -20,6 +20,7 @@
   const batteryLevel = document.querySelector('#battery-level');
   const recenterButton = document.querySelector('#recenter');
   const followToggle = document.querySelector('#follow-toggle');
+  const mapLayerSelect = document.querySelector('#map-layer');
   const trackerLocationButton = document.querySelector(
     '#tracker-location-toggle',
   );
@@ -244,10 +245,47 @@
       throw new Error('The map could not load. Check your internet connection.');
     }
     map = L.map('map', { zoomControl: true }).setView([0, 0], 2);
-    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-      maxZoom: 19,
-      attribution: '&copy; OpenStreetMap contributors',
-    }).addTo(map);
+    const baseLayers = {
+      street: L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+        maxZoom: 19,
+        attribution: '&copy; OpenStreetMap contributors',
+      }),
+      satellite: L.tileLayer(
+        'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+        {
+          maxZoom: 19,
+          attribution: 'Tiles &copy; Esri',
+        },
+      ),
+      topographic: L.tileLayer(
+        'https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png',
+        {
+          maxZoom: 19,
+          maxNativeZoom: 17,
+          subdomains: 'abc',
+          attribution:
+            'Map data: &copy; OpenStreetMap contributors, SRTM | Map style: &copy; OpenTopoMap',
+        },
+      ),
+    };
+    let activeBaseLayer = null;
+    function selectBaseLayer(name) {
+      const layer = baseLayers[name];
+      if (!layer) {
+        throw new Error('The selected map layer is unavailable.');
+      }
+      if (activeBaseLayer) map.removeLayer(activeBaseLayer);
+      activeBaseLayer = layer.addTo(map);
+    }
+    mapLayerSelect.addEventListener('change', () => {
+      try {
+        selectBaseLayer(mapLayerSelect.value);
+        clearError(trackerError);
+      } catch (error) {
+        showError(trackerError, error);
+      }
+    });
+    selectBaseLayer(mapLayerSelect.value);
     map.on('dragstart', () => {
       if (!autoFollow) return;
       autoFollow = false;

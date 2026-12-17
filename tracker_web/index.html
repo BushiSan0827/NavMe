@@ -9,10 +9,10 @@
       rel="stylesheet"
       href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
     >
-    <link rel="stylesheet" href="styles.css?v=battery-status-1">
+    <link rel="stylesheet" href="styles.css?v=map-layer-options-1">
     <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
     <script src="config.js"></script>
-    <script src="app.js?v=battery-status-1" defer></script>
+    <script src="app.js?v=map-layer-options-1" defer></script>
   </head>
   <body>
     <main class="shell">
@@ -83,6 +83,14 @@
             aria-pressed="false" title="Show your location on this map">
             Show my location
           </button>
+          <label class="map-layer-control">
+            <span class="visually-hidden">Map layer</span>
+            <select id="map-layer" aria-label="Map layer">
+              <option value="street">Street</option>
+              <option value="satellite">Satellite</option>
+              <option value="topographic">Topographic</option>
+            </select>
+          </label>
         </div>
         <p id="tracker-location-status" class="tracker-location-status muted"
           role="status" aria-live="polite" hidden></p>
