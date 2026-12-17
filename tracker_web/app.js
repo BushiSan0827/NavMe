@@ -18,6 +18,12 @@
   const batteryUpdated = document.querySelector('#battery-updated');
   const batteryIcon = document.querySelector('.battery-icon');
   const batteryLevel = document.querySelector('#battery-level');
+  const chatForm = document.querySelector('#chat-form');
+  const chatMessages = document.querySelector('#chat-messages');
+  const chatStatus = document.querySelector('#chat-status');
+  const chatInput = document.querySelector('#chat-input');
+  const chatSendButton = document.querySelector('#chat-send');
+  const chatError = document.querySelector('#chat-error');
   const recenterButton = document.querySelector('#recenter');
   const followToggle = document.querySelector('#follow-toggle');
   const mapLayerSelect = document.querySelector('#map-layer');
@@ -33,8 +39,12 @@
   const heartbeatTimeoutMs = 60000;
   const senderLeaseTimeoutMs = 60000;
   const liveLocationWindowMs = senderLeaseTimeoutMs;
+  const maxChatMessages = 50;
   let user = null;
   let trackerActive = false;
+  let senderSessionActive = false;
+  let chatSending = false;
+  let lastRenderedChat = null;
   let monitoringStarted = false;
   let heartbeatInFlight = false;
   let heartbeatTimer = null;
@@ -678,6 +688,160 @@
       `${formatAge(new Date(timestamp))}${staleLabel}`;
   }
 
+  function updateChatComposer() {
+    const enabled = senderSessionActive && !chatSending;
+    chatInput.disabled = !enabled;
+    chatSendButton.disabled = !enabled;
+  }
+
+  function renderChat(rawMessages, senderActive) {
+    senderSessionActive = senderActive;
+    chatStatus.textContent = senderActive
+      ? 'Connected to sender'
+      : 'Chat is available while the sender is sharing.';
+    updateChatComposer();
+
+    if (
+      rawMessages !== null &&
+      (typeof rawMessages !== 'object' || Array.isArray(rawMessages))
+    ) {
+      throw new Error('The chat message data is invalid.');
+    }
+
+    const entries = Object.entries(rawMessages ?? {})
+      .sort(([firstId], [secondId]) =>
+        firstId < secondId ? -1 : firstId > secondId ? 1 : 0,
+      )
+      .slice(-maxChatMessages);
+    const messages = entries.map(([id, message]) => {
+      if (
+        typeof message?.text !== 'string' ||
+        message.text.trim().length === 0 ||
+        message.text.length > 500 ||
+        !['sender', 'tracker'].includes(message.sender) ||
+        typeof message.timestamp !== 'number' ||
+        !Number.isFinite(message.timestamp) ||
+        message.timestamp < 0
+      ) {
+        throw new Error('A chat message from Firebase is invalid.');
+      }
+      return {
+        id,
+        sender: message.sender,
+        text: message.text,
+        timestamp: message.timestamp,
+      };
+    });
+    const signature = JSON.stringify(messages);
+    if (signature === lastRenderedChat) return;
+    lastRenderedChat = signature;
+    chatMessages.replaceChildren();
+
+    if (messages.length === 0) {
+      const emptyMessage = document.createElement('p');
+      emptyMessage.className = 'chat-empty';
+      emptyMessage.textContent = senderActive
+        ? 'No messages yet. Send a message to start chatting.'
+        : 'Messages will appear when the sender is sharing.';
+      chatMessages.append(emptyMessage);
+      return;
+    }
+
+    for (const message of messages) {
+      const bubble = document.createElement('article');
+      bubble.className = 'chat-message';
+      if (message.sender === 'tracker') {
+        bubble.classList.add('from-tracker');
+      }
+
+      const senderLabel = document.createElement('p');
+      senderLabel.className = 'chat-message-sender';
+      senderLabel.textContent = message.sender === 'tracker' ? 'You' : 'Sender';
+
+      const messageText = document.createElement('p');
+      messageText.className = 'chat-message-text';
+      messageText.textContent = message.text;
+
+      const messageTime = document.createElement('p');
+      messageTime.className = 'chat-message-time';
+      messageTime.textContent = new Date(message.timestamp).toLocaleTimeString(
+        [],
+        { hour: 'numeric', minute: '2-digit' },
+      );
+
+      bubble.append(senderLabel, messageText, messageTime);
+      chatMessages.append(bubble);
+    }
+    chatMessages.scrollTop = chatMessages.scrollHeight;
+  }
+
+  async function trimChatHistory() {
+    const token = await idToken();
+    const base = config.databaseURL.replace(/\/+$/, '');
+    const uid = encodeURIComponent(user.uid);
+    const url = new URL(`${base}/users/${uid}/messages.json`);
+    url.searchParams.set('auth', token);
+    url.searchParams.set('orderBy', '"$key"');
+    url.searchParams.set('limitToLast', String(maxChatMessages + 1));
+    const response = await fetch(url);
+    const messages = await responseData(response);
+    if (!messages || typeof messages !== 'object' || Array.isArray(messages)) {
+      return;
+    }
+
+    const oldIds = Object.keys(messages)
+      .sort()
+      .slice(0, Math.max(0, Object.keys(messages).length - maxChatMessages));
+    for (const id of oldIds) {
+      await databaseRequest(`messages/${encodeURIComponent(id)}`, {
+        method: 'DELETE',
+      });
+    }
+  }
+
+  async function sendChatMessage(event) {
+    event.preventDefault();
+    if (!user || !senderSessionActive || chatSending) return;
+    const text = chatInput.value.trim();
+    if (!text) return;
+    if (text.length > 500) {
+      showError(chatError, 'Messages must be 500 characters or fewer.');
+      return;
+    }
+
+    chatSending = true;
+    updateChatComposer();
+    try {
+      const result = await databaseRequest('messages', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          sender: 'tracker',
+          text,
+          timestamp: { '.sv': 'timestamp' },
+        }),
+      });
+      if (typeof result?.name !== 'string') {
+        throw new Error('Firebase did not confirm the chat message.');
+      }
+      chatInput.value = '';
+      clearError(chatError);
+      try {
+        await trimChatHistory();
+      } catch (error) {
+        showError(
+          chatError,
+          `Message sent, but old messages could not be removed: ${error}`,
+        );
+      }
+    } catch (error) {
+      showError(chatError, error);
+    } finally {
+      chatSending = false;
+      updateChatComposer();
+    }
+  }
+
   function renderStatus(senderActive, location) {
     statusDot.classList.toggle('active', trackerActive);
     if (!trackerActive) {
@@ -713,6 +877,7 @@
       statusDetail.textContent = 'Starting automatic tracking after sign-in.';
       renderLocation(null, false);
       renderBatteryStatus(null, false);
+      renderChat(realtimeUserData?.messages ?? null, false);
     }
   }
 
@@ -765,10 +930,12 @@
       leaseAge < senderLeaseTimeoutMs;
     const location = realtimeUserData?.location ?? null;
     const deviceStatus = realtimeUserData?.deviceStatus ?? null;
+    const messages = realtimeUserData?.messages ?? null;
 
     try {
       renderLocation(location, senderActive);
       renderBatteryStatus(deviceStatus, senderActive);
+      renderChat(messages, senderActive);
       renderStatus(senderActive, location);
     } catch (error) {
       showError(trackerError, error);
@@ -785,13 +952,14 @@
         sharingSession: data.sharingSession ?? null,
         location: data.location ?? null,
         deviceStatus: data.deviceStatus ?? null,
+        messages: data.messages ?? null,
       });
       return realtimeUserData;
     }
 
     const root = segments[0];
     if (
-      !['sharingSession', 'location', 'deviceStatus'].includes(root) ||
+      !['sharingSession', 'location', 'deviceStatus', 'messages'].includes(root) ||
       segments.length > 2
     ) {
       return realtimeUserData;
@@ -1049,6 +1217,8 @@
     localStorage.removeItem(trackerSessionStorageKey);
     user = null;
     trackerActive = false;
+    senderSessionActive = false;
+    lastRenderedChat = null;
     window.clearInterval(heartbeatTimer);
     window.clearInterval(heartbeatHealthTimer);
     window.clearInterval(senderStatusTimer);
@@ -1085,6 +1255,10 @@
 
   signOutButton.addEventListener('click', () => {
     void signOut();
+  });
+
+  chatForm.addEventListener('submit', (event) => {
+    void sendChatMessage(event);
   });
 
   document.addEventListener('visibilitychange', resumeTrackingWhenVisible);

@@ -9,10 +9,10 @@
       rel="stylesheet"
       href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
     >
-    <link rel="stylesheet" href="styles.css?v=map-layer-options-3">
+    <link rel="stylesheet" href="styles.css?v=chat-1">
     <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
     <script src="config.js"></script>
-    <script src="app.js?v=map-layer-options-3" defer></script>
+    <script src="app.js?v=chat-1" defer></script>
   </head>
   <body>
     <main class="shell">
@@ -119,6 +119,28 @@
             </div>
           </div>
         </footer>
+        <section class="chat-panel card" aria-labelledby="chat-title">
+          <div class="chat-heading">
+            <div>
+              <p class="eyebrow">MESSAGES</p>
+              <h2 id="chat-title">Chat with sender</h2>
+            </div>
+            <p id="chat-status" class="muted" role="status">
+              Waiting for sender
+            </p>
+          </div>
+          <div id="chat-messages" class="chat-messages" role="log"
+            aria-live="polite" aria-relevant="additions text"></div>
+          <form id="chat-form" class="chat-form">
+            <label class="visually-hidden" for="chat-input">Message</label>
+            <input id="chat-input" type="text" maxlength="500"
+              placeholder="Type a message" autocomplete="off" disabled>
+            <button id="chat-send" class="primary" type="submit" disabled>
+              Send
+            </button>
+          </form>
+          <p id="chat-error" class="error" role="alert" hidden></p>
+        </section>
         <p id="tracker-error" class="error tracker-error" role="alert"
           hidden></p>
       </section>
