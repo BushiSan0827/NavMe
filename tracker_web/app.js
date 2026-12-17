@@ -248,14 +248,14 @@
     const baseLayers = {
       street: L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
         maxZoom: 20,
-        maxNativeZoom: 19,
+        maxNativeZoom: 18,
         attribution: '&copy; OpenStreetMap contributors',
       }),
       satellite: L.tileLayer(
         'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
         {
           maxZoom: 20,
-          maxNativeZoom: 19,
+          maxNativeZoom: 18,
           attribution: 'Tiles &copy; Esri',
         },
       ),
