@@ -45,6 +45,7 @@
   let senderSessionActive = false;
   let chatSending = false;
   let lastRenderedChat = null;
+  const pendingMessageStatusFields = new Set();
   let monitoringStarted = false;
   let heartbeatInFlight = false;
   let heartbeatTimer = null;
@@ -715,13 +716,24 @@
       .slice(-maxChatMessages);
     const messages = entries.map(([id, message]) => {
       if (
+        !message ||
+        typeof message !== 'object' ||
+        Array.isArray(message) ||
         typeof message?.text !== 'string' ||
         message.text.trim().length === 0 ||
         message.text.length > 500 ||
         !['sender', 'tracker'].includes(message.sender) ||
         typeof message.timestamp !== 'number' ||
         !Number.isFinite(message.timestamp) ||
-        message.timestamp < 0
+        message.timestamp < 0 ||
+        (message.deliveredAt != null &&
+          (typeof message.deliveredAt !== 'number' ||
+            !Number.isFinite(message.deliveredAt) ||
+            message.deliveredAt < 0)) ||
+        (message.seenAt != null &&
+          (typeof message.seenAt !== 'number' ||
+            !Number.isFinite(message.seenAt) ||
+            message.seenAt < 0))
       ) {
         throw new Error('A chat message from Firebase is invalid.');
       }
@@ -730,8 +742,11 @@
         sender: message.sender,
         text: message.text,
         timestamp: message.timestamp,
+        deliveredAt: message.deliveredAt ?? null,
+        seenAt: message.seenAt ?? null,
       };
     });
+    queueMessageStatusUpdates(messages, senderActive);
     const signature = JSON.stringify(messages);
     if (signature === lastRenderedChat) return;
     lastRenderedChat = signature;
@@ -770,9 +785,72 @@
       );
 
       bubble.append(senderLabel, messageText, messageTime);
+      if (message.sender === 'tracker') {
+        const status = document.createElement('p');
+        status.className = 'chat-message-status';
+        status.textContent = message.seenAt !== null
+          ? 'Seen'
+          : message.deliveredAt !== null
+            ? 'Delivered'
+            : 'Sent';
+        bubble.append(status);
+      }
       chatMessages.append(bubble);
     }
     chatMessages.scrollTop = chatMessages.scrollHeight;
+  }
+
+  function isChatVisible() {
+    if (
+      trackerPanel.hidden ||
+      document.visibilityState !== 'visible' ||
+      !document.hasFocus()
+    ) {
+      return false;
+    }
+    const bounds = chatMessages.getBoundingClientRect();
+    return bounds.bottom > 0 && bounds.top < window.innerHeight;
+  }
+
+  function queueMessageStatusUpdates(messages, senderActive) {
+    if (!user || !senderActive) return;
+    const markAsSeen = isChatVisible();
+    const updates = {};
+    const pendingFields = [];
+
+    for (const message of messages) {
+      if (message.sender !== 'sender') continue;
+      const deliveryField = `${message.id}:deliveredAt`;
+      const seenField = `${message.id}:seenAt`;
+      const needsDelivery = message.deliveredAt === null &&
+        !pendingMessageStatusFields.has(deliveryField);
+      const needsSeen = markAsSeen &&
+        message.seenAt === null &&
+        !pendingMessageStatusFields.has(seenField);
+
+      if (needsDelivery || needsSeen) {
+        updates[`${message.id}/deliveredAt`] = { '.sv': 'timestamp' };
+      }
+      if (needsSeen) {
+        updates[`${message.id}/seenAt`] = { '.sv': 'timestamp' };
+      }
+      if (needsDelivery) pendingFields.push(deliveryField);
+      if (needsSeen) pendingFields.push(seenField);
+    }
+
+    if (pendingFields.length === 0) return;
+    pendingFields.forEach((field) => pendingMessageStatusFields.add(field));
+    void databaseRequest('messages', {
+      method: 'PATCH',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(updates),
+    })
+      .catch((error) => {
+        showError(chatError, `Could not update message status: ${error}`);
+      })
+      .finally(() => {
+        pendingFields.forEach((field) => pendingMessageStatusFields.delete(field));
+      });
   }
 
   async function trimChatHistory() {
@@ -831,7 +909,7 @@
       } catch (error) {
         showError(
           chatError,
-          `Message sent, but old messages could not be removed: ${error}`,
+          `Message sent, but older chat history could not be cleaned up. Older messages may remain stored: ${error}`,
         );
       }
     } catch (error) {
@@ -906,6 +984,7 @@
     }
 
     void sendHeartbeat();
+    renderRealtimeSenderState();
   }
 
   function estimatedServerTime() {
@@ -958,10 +1037,7 @@
     }
 
     const root = segments[0];
-    if (
-      !['sharingSession', 'location', 'deviceStatus', 'messages'].includes(root) ||
-      segments.length > 2
-    ) {
+    if (!['sharingSession', 'location', 'deviceStatus', 'messages'].includes(root)) {
       return realtimeUserData;
     }
     if (realtimeUserData === null) {
@@ -974,18 +1050,38 @@
         realtimeUserData[root] = value;
       }
     } else {
-      const child = Object.assign(
-        Object.create(null),
-        realtimeUserData[root] ?? {},
-      );
-      if (value === null) {
-        delete child[segments[1]];
-      } else {
-        child[segments[1]] = value;
+      let branch = realtimeUserData[root];
+      branch = branch && typeof branch === 'object' && !Array.isArray(branch)
+        ? Object.assign(Object.create(null), branch)
+        : Object.create(null);
+      realtimeUserData[root] = branch;
+      for (let index = 1; index < segments.length - 1; index += 1) {
+        const child = branch[segments[index]];
+        const nextBranch =
+          child && typeof child === 'object' && !Array.isArray(child)
+            ? Object.assign(Object.create(null), child)
+            : Object.create(null);
+        branch[segments[index]] = nextBranch;
+        branch = nextBranch;
       }
-      realtimeUserData[root] = child;
+      const leaf = segments[segments.length - 1];
+      if (value === null) {
+        delete branch[leaf];
+      } else {
+        branch[leaf] = value;
+      }
     }
     return realtimeUserData;
+  }
+
+  function mergeRealtimePatch(path, value) {
+    if (value && typeof value === 'object' && !Array.isArray(value)) {
+      for (const [key, childValue] of Object.entries(value)) {
+        mergeRealtimePatch(`${path}/${key}`, childValue);
+      }
+      return;
+    }
+    realtimeUserData = setRealtimeValue(path, value);
   }
 
   function handleRealtimeUpdate(type, event) {
@@ -1000,10 +1096,7 @@
           typeof update.data === 'object' && !Array.isArray(update.data)) {
         const basePath = update.path.replace(/\/$/, '');
         for (const [path, value] of Object.entries(update.data)) {
-          realtimeUserData = setRealtimeValue(
-            `${basePath}/${path}`,
-            value,
-          );
+          mergeRealtimePatch(`${basePath}/${path}`, value);
         }
       }
       renderRealtimeSenderState();

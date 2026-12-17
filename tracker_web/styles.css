@@ -610,6 +610,14 @@ input:focus {
   text-align: right;
 }
 
+.chat-message-status {
+  margin: 3px 0 0;
+  color: #607071;
+  font-size: 10px;
+  font-weight: 700;
+  text-align: right;
+}
+
 .chat-form {
   display: flex;
   align-items: center;
