@@ -244,23 +244,25 @@
     if (!window.L) {
       throw new Error('The map could not load. Check your internet connection.');
     }
-    map = L.map('map', { zoomControl: true }).setView([0, 0], 2);
+    map = L.map('map', { zoomControl: true, maxZoom: 20 }).setView([0, 0], 2);
     const baseLayers = {
       street: L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-        maxZoom: 19,
+        maxZoom: 20,
+        maxNativeZoom: 19,
         attribution: '&copy; OpenStreetMap contributors',
       }),
       satellite: L.tileLayer(
         'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
         {
-          maxZoom: 19,
+          maxZoom: 20,
+          maxNativeZoom: 19,
           attribution: 'Tiles &copy; Esri',
         },
       ),
       topographic: L.tileLayer(
         'https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png',
         {
-          maxZoom: 19,
+          maxZoom: 20,
           maxNativeZoom: 17,
           subdomains: 'abc',
           attribution:
