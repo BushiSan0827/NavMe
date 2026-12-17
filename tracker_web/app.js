@@ -14,6 +14,10 @@
   const coordinates = document.querySelector('#coordinates');
   const locationUpdated = document.querySelector('#location-updated');
   const speed = document.querySelector('#speed');
+  const batteryLabel = document.querySelector('#battery-label');
+  const batteryUpdated = document.querySelector('#battery-updated');
+  const batteryIcon = document.querySelector('.battery-icon');
+  const batteryLevel = document.querySelector('#battery-level');
   const recenterButton = document.querySelector('#recenter');
   const followToggle = document.querySelector('#follow-toggle');
   const trackerLocationButton = document.querySelector(
@@ -581,6 +585,59 @@
     }
   }
 
+  function renderBatteryStatus(status, senderActive) {
+    batteryIcon.classList.remove('low', 'critical');
+    batteryLevel.style.width = '0%';
+    if (!senderActive) {
+      batteryLabel.textContent = 'Not sharing';
+      batteryUpdated.textContent = 'Battery status is unavailable.';
+      return;
+    }
+    if (!status) {
+      batteryLabel.textContent = 'Waiting for battery status';
+      batteryUpdated.textContent = 'The sender has not reported its battery.';
+      return;
+    }
+
+    const percent = Number(status.batteryPercent);
+    const timestamp = Number(status.timestamp);
+    const validStates = [
+      'charging',
+      'connectedNotCharging',
+      'discharging',
+      'full',
+      'unknown',
+    ];
+    if (
+      !Number.isInteger(percent) ||
+      percent < 0 ||
+      percent > 100 ||
+      !validStates.includes(status.batteryState) ||
+      !Number.isFinite(timestamp)
+    ) {
+      throw new Error('The sender battery status is invalid.');
+    }
+
+    const labels = {
+      charging: 'Charging',
+      connectedNotCharging: 'Not charging',
+      discharging: 'Not charging',
+      full: 'Fully charged',
+      unknown: 'Status unavailable',
+    };
+    batteryLabel.textContent = `${labels[status.batteryState]} · ${percent}%`;
+    batteryLevel.style.width = `${percent}%`;
+    if (percent <= 10) {
+      batteryIcon.classList.add('critical');
+    } else if (percent <= 25) {
+      batteryIcon.classList.add('low');
+    }
+    const age = locationAgeMilliseconds(new Date(timestamp));
+    const staleLabel = age > liveLocationWindowMs ? ' · possibly stale' : '';
+    batteryUpdated.textContent =
+      `${formatAge(new Date(timestamp))}${staleLabel}`;
+  }
+
   function renderStatus(senderActive, location) {
     statusDot.classList.toggle('active', trackerActive);
     if (!trackerActive) {
@@ -615,6 +672,7 @@
       statusTitle.textContent = 'Connecting to tracker';
       statusDetail.textContent = 'Starting automatic tracking after sign-in.';
       renderLocation(null, false);
+      renderBatteryStatus(null, false);
     }
   }
 
@@ -666,9 +724,11 @@
       leaseAge >= -senderLeaseTimeoutMs &&
       leaseAge < senderLeaseTimeoutMs;
     const location = realtimeUserData?.location ?? null;
+    const deviceStatus = realtimeUserData?.deviceStatus ?? null;
 
     try {
       renderLocation(location, senderActive);
+      renderBatteryStatus(deviceStatus, senderActive);
       renderStatus(senderActive, location);
     } catch (error) {
       showError(trackerError, error);
@@ -684,12 +744,16 @@
       realtimeUserData = Object.assign(Object.create(null), {
         sharingSession: data.sharingSession ?? null,
         location: data.location ?? null,
+        deviceStatus: data.deviceStatus ?? null,
       });
       return realtimeUserData;
     }
 
     const root = segments[0];
-    if (!['sharingSession', 'location'].includes(root) || segments.length > 2) {
+    if (
+      !['sharingSession', 'location', 'deviceStatus'].includes(root) ||
+      segments.length > 2
+    ) {
       return realtimeUserData;
     }
     if (realtimeUserData === null) {

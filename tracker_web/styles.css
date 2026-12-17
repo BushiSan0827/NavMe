@@ -437,6 +437,67 @@ input:focus {
   font-size: 12px;
 }
 
+.battery-info {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 10px;
+}
+
+.battery-info > div:last-child {
+  min-width: 0;
+}
+
+.battery-icon {
+  position: relative;
+  flex: 0 0 auto;
+  width: 31px;
+  height: 16px;
+  padding: 2px;
+  border: 2px solid #607071;
+  border-radius: 4px;
+}
+
+.battery-icon::after {
+  position: absolute;
+  top: 3px;
+  right: -5px;
+  width: 3px;
+  height: 6px;
+  border-radius: 0 2px 2px 0;
+  background: #607071;
+  content: "";
+}
+
+.battery-icon span {
+  display: block;
+  width: 0;
+  height: 100%;
+  border-radius: 1px;
+  background: #20a47b;
+  transition: width 180ms ease;
+}
+
+.battery-icon.low span {
+  background: #d97706;
+}
+
+.battery-icon.critical span {
+  background: #b42318;
+}
+
+.battery-info strong {
+  display: block;
+  font-size: 14px;
+}
+
+.battery-info p {
+  max-width: 180px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .tracker-error {
   margin: 0;
 }
@@ -491,5 +552,10 @@ input:focus {
 
   .location-info {
     padding: 14px;
+    flex-wrap: wrap;
+  }
+
+  .battery-info {
+    flex: 1 1 100%;
   }
 }
