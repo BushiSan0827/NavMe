@@ -21,6 +21,9 @@
   const batteryIcon = document.querySelector('.battery-icon');
   const batteryLevel = document.querySelector('#battery-level');
   const chatForm = document.querySelector('#chat-form');
+  const chatComposer = document.querySelector('#chat-composer');
+  const chatEmojiPicker = document.querySelector('#chat-emoji-picker');
+  const chatEmojiToggle = document.querySelector('#chat-emoji-toggle');
   const chatContactList = document.querySelector('#chat-contact-list');
   const chatContactButton = document.querySelector('#chat-contact');
   const chatContactPreview = document.querySelector('#chat-contact-preview');
@@ -49,6 +52,53 @@
   const senderLeaseTimeoutMs = 60000;
   const liveLocationWindowMs = senderLeaseTimeoutMs;
   const maxChatMessages = 50;
+  const maxChatMessageLength = 500;
+  const chatEmojiOptions = [
+    ['😀', 'Grinning face'],
+    ['😃', 'Grinning face with big eyes'],
+    ['😄', 'Grinning face with smiling eyes'],
+    ['😁', 'Beaming face'],
+    ['😆', 'Grinning squinting face'],
+    ['😅', 'Grinning face with sweat'],
+    ['😂', 'Face with tears of joy'],
+    ['🙂', 'Slightly smiling face'],
+    ['🙃', 'Upside-down face'],
+    ['😉', 'Winking face'],
+    ['😊', 'Smiling face with smiling eyes'],
+    ['😍', 'Smiling face with heart-eyes'],
+    ['🥰', 'Smiling face with hearts'],
+    ['😘', 'Face blowing a kiss'],
+    ['😎', 'Smiling face with sunglasses'],
+    ['🤔', 'Thinking face'],
+    ['😢', 'Crying face'],
+    ['😭', 'Loudly crying face'],
+    ['😡', 'Enraged face'],
+    ['😴', 'Sleeping face'],
+    ['🤗', 'Hugging face'],
+    ['🥳', 'Partying face'],
+    ['🙏', 'Folded hands'],
+    ['👋', 'Waving hand'],
+    ['👍', 'Thumbs up'],
+    ['👎', 'Thumbs down'],
+    ['👏', 'Clapping hands'],
+    ['🙌', 'Raising hands'],
+    ['❤️', 'Red heart'],
+    ['🧡', 'Orange heart'],
+    ['💛', 'Yellow heart'],
+    ['💚', 'Green heart'],
+    ['💙', 'Blue heart'],
+    ['💜', 'Purple heart'],
+    ['💔', 'Broken heart'],
+    ['💯', 'Hundred points'],
+    ['🔥', 'Fire'],
+    ['🎉', 'Party popper'],
+    ['✅', 'Check mark button'],
+    ['🤝', 'Handshake'],
+    ['🚗', 'Car'],
+    ['🏠', 'House'],
+  ];
+  let chatInputSelectionStart = 0;
+  let chatInputSelectionEnd = 0;
   let user = null;
   let trackerActive = false;
   let senderSessionActive = false;
@@ -86,6 +136,16 @@
   let autoFollow = true;
   let hasCenteredOnSender = false;
   let latestPoint = null;
+
+  for (const [emoji, label] of chatEmojiOptions) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'chat-emoji';
+    button.textContent = emoji;
+    button.setAttribute('aria-label', label);
+    button.dataset.emoji = emoji;
+    chatEmojiPicker.append(button);
+  }
 
   function showError(element, error) {
     element.textContent = error instanceof Error ? error.message : String(error);
@@ -388,6 +448,38 @@
       'aria-label',
       `${unreadCount} unread message${unreadCount === 1 ? '' : 's'}`,
     );
+  }
+
+  function setChatEmojiPickerOpen(open) {
+    chatEmojiPicker.hidden = !open;
+    chatEmojiToggle.setAttribute('aria-expanded', String(open));
+  }
+
+  function saveChatInputSelection() {
+    const start = chatInput.selectionStart ?? chatInput.value.length;
+    const end = chatInput.selectionEnd ?? start;
+    chatInputSelectionStart = start;
+    chatInputSelectionEnd = end;
+  }
+
+  function insertChatEmoji(emoji) {
+    const text = chatInput.value;
+    const start = Math.min(chatInputSelectionStart, text.length);
+    const end = Math.max(start, Math.min(chatInputSelectionEnd, text.length));
+    const nextText = text.slice(0, start) + emoji + text.slice(end);
+    if (nextText.length > maxChatMessageLength) {
+      showError(chatError, 'Messages must be 500 characters or fewer.');
+      return;
+    }
+
+    const cursor = start + emoji.length;
+    chatInput.value = nextText;
+    chatInput.focus();
+    chatInput.setSelectionRange(cursor, cursor);
+    chatInputSelectionStart = cursor;
+    chatInputSelectionEnd = cursor;
+    setChatEmojiPickerOpen(false);
+    clearError(chatError);
   }
 
   function requestWebNotificationPermission() {
@@ -807,6 +899,7 @@
   function updateChatComposer() {
     const enabled = senderSessionActive && !chatSending && !chatClearing;
     chatInput.disabled = !enabled;
+    chatEmojiToggle.disabled = !enabled;
     chatSendButton.disabled = !enabled;
     chatClearButton.disabled =
       chatClearing || chatSending || latestChatMessages.length === 0;
@@ -838,7 +931,7 @@
         Array.isArray(message) ||
         typeof message?.text !== 'string' ||
         message.text.trim().length === 0 ||
-        message.text.length > 500 ||
+        message.text.length > maxChatMessageLength ||
         !['sender', 'tracker'].includes(message.sender) ||
         typeof message.timestamp !== 'number' ||
         !Number.isFinite(message.timestamp) ||
@@ -1047,7 +1140,7 @@
     if (!user || !senderSessionActive || chatSending || chatClearing) return;
     const text = chatInput.value.trim();
     if (!text) return;
-    if (text.length > 500) {
+    if (text.length > maxChatMessageLength) {
       showError(chatError, 'Messages must be 500 characters or fewer.');
       return;
     }
@@ -1538,6 +1631,34 @@
 
   chatClearButton.addEventListener('click', () => {
     void clearConversation();
+  });
+
+  chatInput.addEventListener('input', saveChatInputSelection);
+  chatInput.addEventListener('select', saveChatInputSelection);
+  chatInput.addEventListener('keyup', saveChatInputSelection);
+  chatInput.addEventListener('mouseup', saveChatInputSelection);
+  chatInput.addEventListener('blur', saveChatInputSelection);
+
+  chatEmojiToggle.addEventListener('click', () => {
+    setChatEmojiPickerOpen(chatEmojiPicker.hidden);
+  });
+
+  chatEmojiPicker.addEventListener('click', (event) => {
+    if (!(event.target instanceof Element)) return;
+    const button = event.target.closest('button[data-emoji]');
+    if (!button) return;
+    insertChatEmoji(button.dataset.emoji);
+  });
+
+  document.addEventListener('click', (event) => {
+    if (chatEmojiPicker.hidden || chatComposer.contains(event.target)) return;
+    setChatEmojiPickerOpen(false);
+  });
+
+  document.addEventListener('keydown', (event) => {
+    if (event.key !== 'Escape' || chatEmojiPicker.hidden) return;
+    setChatEmojiPickerOpen(false);
+    chatEmojiToggle.focus();
   });
 
   chatForm.addEventListener('submit', (event) => {

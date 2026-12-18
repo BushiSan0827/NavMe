@@ -9,10 +9,10 @@
       rel="stylesheet"
       href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
     >
-    <link rel="stylesheet" href="styles.css?v=map-toggle-5">
+    <link rel="stylesheet" href="styles.css?v=chat-emoji-7">
     <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
     <script src="config.js"></script>
-    <script src="app.js?v=chat-fixes-6" defer></script>
+    <script src="app.js?v=chat-emoji-7" defer></script>
   </head>
   <body>
     <main class="shell">
@@ -161,14 +161,23 @@
             </div>
             <div id="chat-messages" class="chat-messages" role="log"
               aria-live="polite" aria-relevant="additions text"></div>
-            <form id="chat-form" class="chat-form">
-              <label class="visually-hidden" for="chat-input">Message</label>
-              <input id="chat-input" type="text" maxlength="500"
-                placeholder="Type a message" autocomplete="off" disabled>
-              <button id="chat-send" class="primary" type="submit" disabled>
-                Send
-              </button>
-            </form>
+            <div id="chat-composer" class="chat-composer">
+              <div id="chat-emoji-picker" class="chat-emoji-picker"
+                role="group" aria-label="Choose an emoji" hidden></div>
+              <form id="chat-form" class="chat-form">
+                <label class="visually-hidden" for="chat-input">Message</label>
+                <input id="chat-input" type="text" maxlength="500"
+                  placeholder="Type a message" autocomplete="off" disabled>
+                <button id="chat-emoji-toggle" class="chat-emoji-toggle"
+                  type="button" aria-label="Choose emoji" aria-expanded="false"
+                  aria-controls="chat-emoji-picker" disabled>
+                  😊
+                </button>
+                <button id="chat-send" class="primary" type="submit" disabled>
+                  Send
+                </button>
+              </form>
+            </div>
           </div>
           <p id="chat-error" class="error" role="alert" hidden></p>
         </section>
