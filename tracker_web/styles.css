@@ -535,6 +535,80 @@ input:focus {
   padding: 18px;
 }
 
+.chat-contact-list {
+  display: grid;
+  gap: 10px;
+}
+
+.chat-contact-list > .eyebrow {
+  margin: 0;
+}
+
+.chat-contact {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 12px;
+  padding: 12px;
+  border: 1px solid #e6eceb;
+  border-radius: 12px;
+  background: #f8fafa;
+  color: inherit;
+  cursor: pointer;
+  text-align: left;
+}
+
+.chat-contact:hover,
+.chat-contact:focus-visible {
+  border-color: #087f8c;
+  outline: none;
+}
+
+.chat-contact-avatar {
+  display: grid;
+  width: 42px;
+  height: 42px;
+  flex: 0 0 42px;
+  place-items: center;
+  border-radius: 50%;
+  background: #e8f4f3;
+  color: #087f8c;
+  font-weight: 750;
+}
+
+.chat-contact-copy {
+  display: grid;
+  min-width: 0;
+  flex: 1;
+  gap: 4px;
+}
+
+.chat-contact-copy span {
+  overflow: hidden;
+  color: #607071;
+  font-size: 13px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chat-unread-badge {
+  display: grid;
+  min-width: 22px;
+  height: 22px;
+  place-items: center;
+  padding: 0 6px;
+  border-radius: 12px;
+  background: #087f8c;
+  color: white;
+  font-size: 12px;
+  font-weight: 750;
+}
+
+.chat-conversation {
+  display: grid;
+  gap: 12px;
+}
+
 .chat-heading {
   display: flex;
   align-items: center;
@@ -555,6 +629,18 @@ input:focus {
   margin: 0;
   font-size: 12px;
   text-align: right;
+}
+
+.chat-back {
+  padding: 8px 10px;
+  border: 1px solid #e6eceb;
+  border-radius: 9px;
+  background: white;
+  color: #435354;
+  cursor: pointer;
+  font: inherit;
+  font-size: 12px;
+  white-space: nowrap;
 }
 
 .chat-messages {

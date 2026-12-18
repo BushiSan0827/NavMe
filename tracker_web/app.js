@@ -19,6 +19,12 @@
   const batteryIcon = document.querySelector('.battery-icon');
   const batteryLevel = document.querySelector('#battery-level');
   const chatForm = document.querySelector('#chat-form');
+  const chatContactList = document.querySelector('#chat-contact-list');
+  const chatContactButton = document.querySelector('#chat-contact');
+  const chatContactPreview = document.querySelector('#chat-contact-preview');
+  const chatUnreadBadge = document.querySelector('#chat-unread-badge');
+  const chatConversation = document.querySelector('#chat-conversation');
+  const chatBackButton = document.querySelector('#chat-back');
   const chatMessages = document.querySelector('#chat-messages');
   const chatStatus = document.querySelector('#chat-status');
   const chatInput = document.querySelector('#chat-input');
@@ -45,7 +51,12 @@
   let senderSessionActive = false;
   let chatSending = false;
   let lastRenderedChat = null;
+  let lastKnownSenderMessageIds = null;
+  let latestChatMessages = [];
+  let chatConversationOpen = false;
+  let historyGuardInstalled = false;
   const pendingMessageStatusFields = new Set();
+  const locallySeenMessageIds = new Set();
   let monitoringStarted = false;
   let heartbeatInFlight = false;
   let heartbeatTimer = null;
@@ -255,6 +266,7 @@
     if (!window.L) {
       throw new Error('The map could not load. Check your internet connection.');
     }
+
     map = L.map('map', { zoomControl: true, maxZoom: 20 }).setView([0, 0], 2);
     const baseLayers = {
       street: L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
@@ -314,6 +326,82 @@
     });
     trackerLocationButton.addEventListener('click', toggleTrackerLocation);
     updateFollowToggle();
+  }
+
+  function installBackNavigationGuard() {
+    if (historyGuardInstalled) return;
+    window.history.pushState({ navmeTracker: true }, '', window.location.href);
+    historyGuardInstalled = true;
+  }
+
+  function setChatConversationOpen(open) {
+    chatConversationOpen = open;
+    chatContactList.hidden = open;
+    chatConversation.hidden = !open;
+    renderUnreadBadge(latestChatMessages);
+    if (!open) return;
+
+    for (const message of latestChatMessages) {
+      if (message.sender === 'sender' && message.seenAt === null) {
+        locallySeenMessageIds.add(message.id);
+      }
+    }
+    renderUnreadBadge(latestChatMessages);
+    queueMessageStatusUpdates(latestChatMessages, senderSessionActive);
+    chatInput.focus();
+  }
+
+  function renderUnreadBadge(messages) {
+    const unreadCount = messages.filter(
+      (message) =>
+        message.sender === 'sender' &&
+        message.seenAt === null &&
+        !locallySeenMessageIds.has(message.id),
+    ).length;
+    chatUnreadBadge.hidden = unreadCount === 0;
+    chatUnreadBadge.textContent = unreadCount > 99 ? '99+' : String(unreadCount);
+    chatUnreadBadge.setAttribute(
+      'aria-label',
+      `${unreadCount} unread message${unreadCount === 1 ? '' : 's'}`,
+    );
+  }
+
+  function requestWebNotificationPermission() {
+    if (
+      !('Notification' in window) ||
+      Notification.permission !== 'default'
+    ) {
+      return;
+    }
+    void Notification.requestPermission().catch((error) => {
+      showError(chatError, `Could not enable notifications: ${error}`);
+    });
+  }
+
+  function notifyIncomingMessages(messages) {
+    if (
+      chatConversationOpen ||
+      !('Notification' in window) ||
+      Notification.permission !== 'granted'
+    ) {
+      return;
+    }
+
+    for (const message of messages) {
+      try {
+        const notification = new Notification('New message from App', {
+          body: message.text,
+          tag: `navme-${message.id}`,
+        });
+        notification.onclick = () => {
+          window.focus();
+          setChatConversationOpen(true);
+          notification.close();
+        };
+      } catch (error) {
+        showError(chatError, `Could not show a message notification: ${error}`);
+      }
+    }
   }
 
   function updateFollowToggle() {
@@ -747,6 +835,28 @@
       };
     });
     queueMessageStatusUpdates(messages, senderActive);
+    const senderMessageIds = new Set(
+      messages
+        .filter((message) => message.sender === 'sender')
+        .map((message) => message.id),
+    );
+    const newIncomingMessages = lastKnownSenderMessageIds === null
+      ? []
+      : messages.filter(
+          (message) =>
+            message.sender === 'sender' &&
+            !lastKnownSenderMessageIds.has(message.id),
+        );
+    latestChatMessages = messages;
+    lastKnownSenderMessageIds = senderMessageIds;
+    const latestMessage = messages[messages.length - 1];
+    chatContactPreview.textContent = latestMessage
+      ? `${latestMessage.sender === 'tracker' ? 'You: ' : ''}${latestMessage.text}`
+      : senderActive
+        ? 'No messages yet. Start the conversation.'
+        : 'Open your conversation';
+    renderUnreadBadge(messages);
+    notifyIncomingMessages(newIncomingMessages);
     const signature = JSON.stringify(messages);
     if (signature === lastRenderedChat) return;
     lastRenderedChat = signature;
@@ -803,6 +913,7 @@
   function isChatVisible() {
     if (
       trackerPanel.hidden ||
+      !chatConversationOpen ||
       document.visibilityState !== 'visible' ||
       !document.hasFocus()
     ) {
@@ -813,7 +924,7 @@
   }
 
   function queueMessageStatusUpdates(messages, senderActive) {
-    if (!user || !senderActive) return;
+    if (!user) return;
     const markAsSeen = isChatVisible();
     const updates = {};
     const pendingFields = [];
@@ -822,7 +933,8 @@
       if (message.sender !== 'sender') continue;
       const deliveryField = `${message.id}:deliveredAt`;
       const seenField = `${message.id}:seenAt`;
-      const needsDelivery = message.deliveredAt === null &&
+      const needsDelivery = senderActive &&
+        message.deliveredAt === null &&
         !pendingMessageStatusFields.has(deliveryField);
       const needsSeen = markAsSeen &&
         message.seenAt === null &&
@@ -833,6 +945,7 @@
       }
       if (needsSeen) {
         updates[`${message.id}/seenAt`] = { '.sv': 'timestamp' };
+        locallySeenMessageIds.add(message.id);
       }
       if (needsDelivery) pendingFields.push(deliveryField);
       if (needsSeen) pendingFields.push(seenField);
@@ -846,6 +959,12 @@
       body: JSON.stringify(updates),
     })
       .catch((error) => {
+        for (const field of pendingFields) {
+          if (field.endsWith(':seenAt')) {
+            locallySeenMessageIds.delete(field.slice(0, -':seenAt'.length));
+          }
+        }
+        renderUnreadBadge(latestChatMessages);
         showError(chatError, `Could not update message status: ${error}`);
       })
       .finally(() => {
@@ -1291,6 +1410,7 @@
   }
 
   function showTracker() {
+    installBackNavigationGuard();
     initializeMap();
     loginPanel.hidden = true;
     trackerPanel.hidden = false;
@@ -1312,6 +1432,13 @@
     trackerActive = false;
     senderSessionActive = false;
     lastRenderedChat = null;
+    lastKnownSenderMessageIds = null;
+    latestChatMessages = [];
+    locallySeenMessageIds.clear();
+    chatConversationOpen = false;
+    chatContactList.hidden = false;
+    chatConversation.hidden = true;
+    renderUnreadBadge([]);
     window.clearInterval(heartbeatTimer);
     window.clearInterval(heartbeatHealthTimer);
     window.clearInterval(senderStatusTimer);
@@ -1329,6 +1456,7 @@
   loginForm.addEventListener('submit', async (event) => {
     event.preventDefault();
     clearError(loginError);
+    requestWebNotificationPermission();
     loginButton.disabled = true;
     try {
       const formData = new FormData(loginForm);
@@ -1350,8 +1478,22 @@
     void signOut();
   });
 
+  chatContactButton.addEventListener('click', () => {
+    requestWebNotificationPermission();
+    setChatConversationOpen(true);
+  });
+
+  chatBackButton.addEventListener('click', () => {
+    setChatConversationOpen(false);
+  });
+
   chatForm.addEventListener('submit', (event) => {
     void sendChatMessage(event);
+  });
+
+  window.addEventListener('popstate', () => {
+    if (!user) return;
+    window.history.pushState({ navmeTracker: true }, '', window.location.href);
   });
 
   document.addEventListener('visibilitychange', resumeTrackingWhenVisible);
