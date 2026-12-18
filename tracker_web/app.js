@@ -362,6 +362,9 @@
     renderUnreadBadge(latestChatMessages);
     if (!open) return;
 
+    window.requestAnimationFrame(() => {
+      chatMessages.scrollTop = chatMessages.scrollHeight;
+    });
     for (const message of latestChatMessages) {
       if (message.sender === 'sender' && message.seenAt === null) {
         locallySeenMessageIds.add(message.id);
@@ -409,6 +412,9 @@
     }
 
     for (const message of messages) {
+      if (message.seenAt !== null || locallySeenMessageIds.has(message.id)) {
+        continue;
+      }
       try {
         const notification = new Notification('New message from App', {
           body: message.text,
@@ -1108,7 +1114,9 @@
         'Starting live updates. The map is hidden until you open it.';
       renderLocation(null, false);
       renderBatteryStatus(null, false);
-      renderChat(realtimeUserData?.messages ?? null, false);
+      if (realtimeUserData !== null) {
+        renderChat(realtimeUserData.messages ?? null, false);
+      }
     }
   }
 
@@ -1167,7 +1175,9 @@
     try {
       renderLocation(location, senderActive);
       renderBatteryStatus(deviceStatus, senderActive);
-      renderChat(messages, senderActive);
+      if (realtimeUserData !== null) {
+        renderChat(messages, senderActive);
+      }
       renderStatus(senderActive, location);
     } catch (error) {
       showError(trackerError, error);
@@ -1460,6 +1470,7 @@
     localStorage.removeItem(trackerSessionStorageKey);
     stopTrackerLocation('');
     await stopTracking();
+    realtimeUserData = null;
     sessionStorage.removeItem(trackerSessionStorageKey);
     localStorage.removeItem(trackerSessionStorageKey);
     user = null;
