@@ -10,6 +10,8 @@
   const statusTitle = document.querySelector('#status-title');
   const statusDetail = document.querySelector('#status-detail');
   const statusDot = document.querySelector('#status-dot');
+  const trackingMapView = document.querySelector('#tracking-view');
+  const trackingMapToggle = document.querySelector('#tracking-map-toggle');
   const accountEmail = document.querySelector('#account-email');
   const coordinates = document.querySelector('#coordinates');
   const locationUpdated = document.querySelector('#location-updated');
@@ -335,6 +337,22 @@
     if (historyGuardInstalled) return;
     window.history.pushState({ navmeTracker: true }, '', window.location.href);
     historyGuardInstalled = true;
+  }
+
+  function setTrackingMapVisible(visible) {
+    if (visible) {
+      initializeMap();
+      trackingMapView.hidden = false;
+      trackingMapToggle.textContent = 'Hide map';
+      trackingMapToggle.setAttribute('aria-expanded', 'true');
+      window.setTimeout(() => map.invalidateSize(), 0);
+      return;
+    }
+
+    stopTrackerLocation('');
+    trackingMapView.hidden = true;
+    trackingMapToggle.textContent = 'Show map';
+    trackingMapToggle.setAttribute('aria-expanded', 'false');
   }
 
   function setChatConversationOpen(open) {
@@ -1057,7 +1075,8 @@
     statusDot.classList.toggle('active', trackerActive);
     if (!trackerActive) {
       statusTitle.textContent = 'Connecting to tracker';
-      statusDetail.textContent = 'Starting automatic tracking after sign-in.';
+      statusDetail.textContent =
+        'Starting live updates. The map is hidden until you open it.';
       return;
     }
     if (!senderActive) {
@@ -1085,7 +1104,8 @@
     statusDot.classList.toggle('active', active);
     if (!active) {
       statusTitle.textContent = 'Connecting to tracker';
-      statusDetail.textContent = 'Starting automatic tracking after sign-in.';
+      statusDetail.textContent =
+        'Starting live updates. The map is hidden until you open it.';
       renderLocation(null, false);
       renderBatteryStatus(null, false);
       renderChat(realtimeUserData?.messages ?? null, false);
@@ -1429,7 +1449,7 @@
     loginPanel.hidden = true;
     trackerPanel.hidden = false;
     accountEmail.textContent = user.email;
-    window.setTimeout(() => map.invalidateSize(), 0);
+    setTrackingMapVisible(false);
     setTrackingActive(false);
     beginTracking();
   }
@@ -1499,6 +1519,10 @@
 
   chatBackButton.addEventListener('click', () => {
     setChatConversationOpen(false);
+  });
+
+  trackingMapToggle.addEventListener('click', () => {
+    setTrackingMapVisible(trackingMapView.hidden);
   });
 
   chatClearButton.addEventListener('click', () => {

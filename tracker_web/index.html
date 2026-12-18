@@ -9,10 +9,10 @@
       rel="stylesheet"
       href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
     >
-    <link rel="stylesheet" href="styles.css?v=chat-send-4">
+    <link rel="stylesheet" href="styles.css?v=map-toggle-5">
     <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
     <script src="config.js"></script>
-    <script src="app.js?v=chat-send-4" defer></script>
+    <script src="app.js?v=map-toggle-5" defer></script>
   </head>
   <body>
     <main class="shell">
@@ -62,63 +62,71 @@
             <div>
               <strong id="status-title">Connecting to tracker</strong>
               <p id="status-detail" class="muted">
-                Starting automatic tracking after sign-in.
+                Starting live updates. The map is hidden until you open it.
               </p>
             </div>
           </div>
+          <button id="tracking-map-toggle" class="primary" type="button"
+            aria-controls="tracking-view" aria-expanded="false">
+            Show map
+          </button>
         </section>
 
-        <div class="map-wrap">
-          <div id="map" aria-label="Sender location map"></div>
-          <button id="follow-toggle" class="map-button follow-toggle"
-            type="button" aria-pressed="true" title="Pause automatic map following">
-            Follow: On
-          </button>
-          <button id="recenter" class="map-button" type="button"
-            title="Recenter on sender" aria-label="Recenter on sender">
-            ◎
-          </button>
-          <button id="tracker-location-toggle"
-            class="map-button tracker-location-toggle" type="button"
-            aria-pressed="false" title="Show your location on this map">
-            Show my location
-          </button>
-          <label class="map-layer-control">
-            <span class="visually-hidden">Map layer</span>
-            <select id="map-layer" aria-label="Map layer">
-              <option value="street">Street</option>
-              <option value="satellite" selected>Satellite</option>
-              <option value="topographic">Topographic</option>
-            </select>
-          </label>
-        </div>
-        <p id="tracker-location-status" class="tracker-location-status muted"
-          role="status" aria-live="polite" hidden></p>
+        <section id="tracking-view" class="tracking-view" hidden>
+          <div class="map-wrap">
+            <div id="map" aria-label="Sender location map"></div>
+            <button id="follow-toggle" class="map-button follow-toggle"
+              type="button" aria-pressed="true"
+              title="Pause automatic map following">
+              Follow: On
+            </button>
+            <button id="recenter" class="map-button" type="button"
+              title="Recenter on sender" aria-label="Recenter on sender">
+              ◎
+            </button>
+            <button id="tracker-location-toggle"
+              class="map-button tracker-location-toggle" type="button"
+              aria-pressed="false" title="Show your location on this map">
+              Show my location
+            </button>
+            <label class="map-layer-control">
+              <span class="visually-hidden">Map layer</span>
+              <select id="map-layer" aria-label="Map layer">
+                <option value="street">Street</option>
+                <option value="satellite" selected>Satellite</option>
+                <option value="topographic">Topographic</option>
+              </select>
+            </label>
+          </div>
+          <p id="tracker-location-status"
+            class="tracker-location-status muted" role="status"
+            aria-live="polite" hidden></p>
 
-        <footer class="location-info card">
-          <div>
-            <p class="eyebrow">SENDER LOCATION</p>
-            <strong id="coordinates">Waiting for location</strong>
-            <p id="location-updated" class="muted">
-              The sender’s position will appear here.
-            </p>
-          </div>
-          <div class="speed">
-            <strong id="speed">—</strong>
-            <span>km/h</span>
-          </div>
-          <div class="battery-info">
-            <div class="battery-icon" aria-hidden="true">
-              <span id="battery-level"></span>
-            </div>
+          <footer class="location-info card">
             <div>
-              <strong id="battery-label">Waiting for sender</strong>
-              <p id="battery-updated" class="muted">
-                Battery status appears while the sender is sharing.
+              <p class="eyebrow">SENDER LOCATION</p>
+              <strong id="coordinates">Waiting for location</strong>
+              <p id="location-updated" class="muted">
+                The sender’s position will appear here.
               </p>
             </div>
-          </div>
-        </footer>
+            <div class="speed">
+              <strong id="speed">—</strong>
+              <span>km/h</span>
+            </div>
+            <div class="battery-info">
+              <div class="battery-icon" aria-hidden="true">
+                <span id="battery-level"></span>
+              </div>
+              <div>
+                <strong id="battery-label">Waiting for sender</strong>
+                <p id="battery-updated" class="muted">
+                  Battery status appears while the sender is sharing.
+                </p>
+              </div>
+            </div>
+          </footer>
+        </section>
         <section class="chat-panel card" aria-labelledby="chat-title">
           <div id="chat-contact-list" class="chat-contact-list">
             <p class="eyebrow">MESSAGES</p>
