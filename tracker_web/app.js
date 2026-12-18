@@ -25,6 +25,7 @@
   const chatUnreadBadge = document.querySelector('#chat-unread-badge');
   const chatConversation = document.querySelector('#chat-conversation');
   const chatBackButton = document.querySelector('#chat-back');
+  const chatClearButton = document.querySelector('#chat-clear');
   const chatMessages = document.querySelector('#chat-messages');
   const chatStatus = document.querySelector('#chat-status');
   const chatInput = document.querySelector('#chat-input');
@@ -50,6 +51,7 @@
   let trackerActive = false;
   let senderSessionActive = false;
   let chatSending = false;
+  let chatClearing = false;
   let lastRenderedChat = null;
   let lastKnownSenderMessageIds = null;
   let latestChatMessages = [];
@@ -57,6 +59,7 @@
   let historyGuardInstalled = false;
   const pendingMessageStatusFields = new Set();
   const locallySeenMessageIds = new Set();
+  let pendingMessageStatusUpdates = Promise.resolve();
   let monitoringStarted = false;
   let heartbeatInFlight = false;
   let heartbeatTimer = null;
@@ -778,9 +781,11 @@
   }
 
   function updateChatComposer() {
-    const enabled = senderSessionActive && !chatSending;
+    const enabled = senderSessionActive && !chatSending && !chatClearing;
     chatInput.disabled = !enabled;
     chatSendButton.disabled = !enabled;
+    chatClearButton.disabled =
+      chatClearing || chatSending || latestChatMessages.length === 0;
   }
 
   function renderChat(rawMessages, senderActive) {
@@ -849,6 +854,8 @@
         );
     latestChatMessages = messages;
     lastKnownSenderMessageIds = senderMessageIds;
+    chatClearButton.disabled =
+      chatClearing || chatSending || messages.length === 0;
     const latestMessage = messages[messages.length - 1];
     chatContactPreview.textContent = latestMessage
       ? `${latestMessage.sender === 'tracker' ? 'You: ' : ''}${latestMessage.text}`
@@ -924,7 +931,7 @@
   }
 
   function queueMessageStatusUpdates(messages, senderActive) {
-    if (!user) return;
+    if (!user || chatClearing) return;
     const markAsSeen = isChatVisible();
     const updates = {};
     const pendingFields = [];
@@ -953,7 +960,7 @@
 
     if (pendingFields.length === 0) return;
     pendingFields.forEach((field) => pendingMessageStatusFields.add(field));
-    void databaseRequest('messages', {
+    const statusUpdate = databaseRequest('messages', {
       method: 'PATCH',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify(updates),
@@ -970,6 +977,10 @@
       .finally(() => {
         pendingFields.forEach((field) => pendingMessageStatusFields.delete(field));
       });
+    pendingMessageStatusUpdates = Promise.all([
+      pendingMessageStatusUpdates,
+      statusUpdate,
+    ]).then(() => {});
   }
 
   async function trimChatHistory() {
@@ -996,9 +1007,44 @@
     }
   }
 
+  async function clearConversation() {
+    if (
+      !user ||
+      chatClearing ||
+      chatSending ||
+      latestChatMessages.length === 0
+    ) {
+      return;
+    }
+    const confirmed = window.confirm(
+      'Clear the entire conversation? This permanently removes all messages '
+      + 'for both App and Web.',
+    );
+    if (!confirmed) return;
+
+    chatClearing = true;
+    clearError(chatError);
+    updateChatComposer();
+    try {
+      await pendingMessageStatusUpdates;
+      await databaseRequest('messages', { method: 'DELETE' });
+      latestChatMessages = [];
+      lastKnownSenderMessageIds = new Set();
+      lastRenderedChat = null;
+      locallySeenMessageIds.clear();
+      clearError(chatError);
+      renderChat(null, senderSessionActive);
+    } catch (error) {
+      showError(chatError, `Could not clear the conversation: ${error}`);
+    } finally {
+      chatClearing = false;
+      updateChatComposer();
+    }
+  }
+
   async function sendChatMessage(event) {
     event.preventDefault();
-    if (!user || !senderSessionActive || chatSending) return;
+    if (!user || !senderSessionActive || chatSending || chatClearing) return;
     const text = chatInput.value.trim();
     if (!text) return;
     if (text.length > 500) {
@@ -1485,6 +1531,10 @@
 
   chatBackButton.addEventListener('click', () => {
     setChatConversationOpen(false);
+  });
+
+  chatClearButton.addEventListener('click', () => {
+    void clearConversation();
   });
 
   chatForm.addEventListener('submit', (event) => {

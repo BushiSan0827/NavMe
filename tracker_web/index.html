@@ -9,10 +9,10 @@
       rel="stylesheet"
       href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
     >
-    <link rel="stylesheet" href="styles.css?v=chat-contacts-2">
+    <link rel="stylesheet" href="styles.css?v=chat-clear-3">
     <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
     <script src="config.js"></script>
-    <script src="app.js?v=chat-contacts-2" defer></script>
+    <script src="app.js?v=chat-clear-3" defer></script>
   </head>
   <body>
     <main class="shell">
@@ -141,9 +141,15 @@
                 <p class="eyebrow">MESSAGES</p>
                 <h2 id="chat-title">App</h2>
               </div>
-              <p id="chat-status" class="muted" role="status">
-                Waiting for sender
-              </p>
+              <div class="chat-heading-actions">
+                <p id="chat-status" class="muted" role="status">
+                  Waiting for sender
+                </p>
+                <button id="chat-clear" class="chat-clear" type="button"
+                  disabled>
+                  Clear conversation
+                </button>
+              </div>
             </div>
             <div id="chat-messages" class="chat-messages" role="log"
               aria-live="polite" aria-relevant="additions text"></div>
