@@ -983,30 +983,6 @@
     ]).then(() => {});
   }
 
-  async function trimChatHistory() {
-    const token = await idToken();
-    const base = config.databaseURL.replace(/\/+$/, '');
-    const uid = encodeURIComponent(user.uid);
-    const url = new URL(`${base}/users/${uid}/messages.json`);
-    url.searchParams.set('auth', token);
-    url.searchParams.set('orderBy', '"$key"');
-    url.searchParams.set('limitToLast', String(maxChatMessages + 1));
-    const response = await fetch(url);
-    const messages = await responseData(response);
-    if (!messages || typeof messages !== 'object' || Array.isArray(messages)) {
-      return;
-    }
-
-    const oldIds = Object.keys(messages)
-      .sort()
-      .slice(0, Math.max(0, Object.keys(messages).length - maxChatMessages));
-    for (const id of oldIds) {
-      await databaseRequest(`messages/${encodeURIComponent(id)}`, {
-        method: 'DELETE',
-      });
-    }
-  }
-
   async function clearConversation() {
     if (
       !user ||
@@ -1069,14 +1045,6 @@
       }
       chatInput.value = '';
       clearError(chatError);
-      try {
-        await trimChatHistory();
-      } catch (error) {
-        showError(
-          chatError,
-          `Message sent, but older chat history could not be cleaned up. Older messages may remain stored: ${error}`,
-        );
-      }
     } catch (error) {
       showError(chatError, error);
     } finally {
