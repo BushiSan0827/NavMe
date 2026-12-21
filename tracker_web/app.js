@@ -28,6 +28,7 @@
   const chatContactButton = document.querySelector('#chat-contact');
   const chatContactPreview = document.querySelector('#chat-contact-preview');
   const chatUnreadBadge = document.querySelector('#chat-unread-badge');
+  const chatSoundToggle = document.querySelector('#chat-sound-toggle');
   const chatConversation = document.querySelector('#chat-conversation');
   const chatBackButton = document.querySelector('#chat-back');
   const chatClearButton = document.querySelector('#chat-clear');
@@ -108,6 +109,8 @@
   let lastKnownSenderMessageIds = null;
   let latestChatMessages = [];
   let chatConversationOpen = false;
+  let notificationAudioContext = null;
+  let notificationSoundEnabled = false;
   let historyGuardInstalled = false;
   const pendingMessageStatusFields = new Set();
   const locallySeenMessageIds = new Set();
@@ -494,6 +497,82 @@
     });
   }
 
+  function updateNotificationSoundToggle() {
+    chatSoundToggle.textContent = notificationSoundEnabled
+      ? 'Mute notification sound'
+      : 'Enable notification sound';
+    chatSoundToggle.setAttribute(
+      'aria-pressed',
+      String(notificationSoundEnabled),
+    );
+  }
+
+  async function setNotificationSoundEnabled(enabled) {
+    if (!enabled) {
+      notificationSoundEnabled = false;
+      updateNotificationSoundToggle();
+      return;
+    }
+
+    if (!window.AudioContext) {
+      showError(
+        chatError,
+        'Notification sound is not supported by this browser.',
+      );
+      return;
+    }
+
+    try {
+      notificationAudioContext =
+        notificationAudioContext || new window.AudioContext();
+      await notificationAudioContext.resume();
+      notificationSoundEnabled = true;
+      updateNotificationSoundToggle();
+      clearError(chatError);
+    } catch (error) {
+      showError(chatError, `Could not enable notification sound: ${error}`);
+    }
+  }
+
+  function playNotificationSound() {
+    if (!notificationSoundEnabled || !notificationAudioContext) return;
+
+    const playTone = () => {
+      if (
+        !notificationSoundEnabled ||
+        notificationAudioContext.state !== 'running'
+      ) {
+        return;
+      }
+
+      try {
+        const now = notificationAudioContext.currentTime;
+        const oscillator = notificationAudioContext.createOscillator();
+        const volume = notificationAudioContext.createGain();
+        oscillator.type = 'sine';
+        oscillator.frequency.setValueAtTime(880, now);
+        volume.gain.setValueAtTime(0.0001, now);
+        volume.gain.exponentialRampToValueAtTime(0.12, now + 0.02);
+        volume.gain.exponentialRampToValueAtTime(0.0001, now + 0.22);
+        oscillator.connect(volume);
+        volume.connect(notificationAudioContext.destination);
+        oscillator.start(now);
+        oscillator.stop(now + 0.23);
+      } catch (error) {
+        showError(chatError, `Could not play notification sound: ${error}`);
+      }
+    };
+
+    if (notificationAudioContext.state === 'running') {
+      playTone();
+      return;
+    }
+
+    void notificationAudioContext.resume().then(playTone).catch((error) => {
+      showError(chatError, `Could not play notification sound: ${error}`);
+    });
+  }
+
   function notifyIncomingMessages(messages) {
     if (
       chatConversationOpen ||
@@ -512,6 +591,7 @@
           body: message.text,
           tag: `navme-${message.id}`,
         });
+        playNotificationSound();
         notification.onclick = () => {
           window.focus();
           setChatConversationOpen(true);
@@ -1595,6 +1675,7 @@
     event.preventDefault();
     clearError(loginError);
     requestWebNotificationPermission();
+    void setNotificationSoundEnabled(true);
     loginButton.disabled = true;
     try {
       const formData = new FormData(loginForm);
@@ -1614,6 +1695,10 @@
 
   signOutButton.addEventListener('click', () => {
     void signOut();
+  });
+
+  chatSoundToggle.addEventListener('click', () => {
+    void setNotificationSoundEnabled(!notificationSoundEnabled);
   });
 
   chatContactButton.addEventListener('click', () => {

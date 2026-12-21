@@ -551,6 +551,25 @@ input:focus {
   margin: 0;
 }
 
+.chat-sound-toggle {
+  justify-self: end;
+  padding: 6px 9px;
+  border: 1px solid #d5e0df;
+  border-radius: 8px;
+  background: #fff;
+  color: #087f8c;
+  cursor: pointer;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.chat-sound-toggle:hover,
+.chat-sound-toggle:focus-visible {
+  border-color: #087f8c;
+  outline: none;
+}
+
 .chat-contact {
   display: flex;
   width: 100%;
