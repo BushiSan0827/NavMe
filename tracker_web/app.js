@@ -52,6 +52,7 @@
   const heartbeatTimeoutMs = 60000;
   const senderLeaseTimeoutMs = 60000;
   const liveLocationWindowMs = senderLeaseTimeoutMs;
+  const chatFallbackPollIntervalMs = 5000;
   const maxChatMessages = 50;
   const maxChatMessageLength = 500;
   const chatEmojiOptions = [
@@ -120,6 +121,8 @@
   let heartbeatTimer = null;
   let heartbeatHealthTimer = null;
   let senderStatusTimer = null;
+  let chatFallbackPollTimer = null;
+  let chatFallbackPollInFlight = false;
   let realtimeTokenTimer = null;
   let realtimeSource = null;
   let realtimeConnectPromise = null;
@@ -1470,6 +1473,7 @@
       await connectRealtimeUpdates();
     } catch (error) {
       showError(trackerError, error);
+      startChatFallbackPolling();
       realtimeTokenTimer = window.setTimeout(
         refreshRealtimeToken,
         heartbeatIntervalMs * 3,
@@ -1484,9 +1488,61 @@
       user.expiresAt = 0;
       void connectRealtimeUpdates().catch((error) => {
         showError(trackerError, error);
+        startChatFallbackPolling();
         scheduleRealtimeReconnect();
       });
     }, heartbeatIntervalMs * 3);
+  }
+
+  function stopChatFallbackPolling() {
+    window.clearInterval(chatFallbackPollTimer);
+    chatFallbackPollTimer = null;
+  }
+
+  function startChatFallbackPolling() {
+    if (!user || !monitoringStarted || chatFallbackPollTimer !== null) return;
+    void pollLatestChatMessages();
+    chatFallbackPollTimer = window.setInterval(
+      pollLatestChatMessages,
+      chatFallbackPollIntervalMs,
+    );
+  }
+
+  async function pollLatestChatMessages() {
+    if (!user || !monitoringStarted || chatClearing || chatFallbackPollInFlight) {
+      return;
+    }
+
+    const pollingUser = user;
+    chatFallbackPollInFlight = true;
+    try {
+      const token = await idToken();
+      if (user !== pollingUser || !monitoringStarted || chatClearing) return;
+      const base = config.databaseURL.replace(/\/+$/, '');
+      const uid = encodeURIComponent(pollingUser.uid);
+      const url = new URL(`${base}/users/${uid}/messages.json`);
+      url.searchParams.set('auth', token);
+      url.searchParams.set('orderBy', JSON.stringify('$key'));
+      url.searchParams.set('limitToLast', String(maxChatMessages));
+      const response = await fetch(url);
+      const messages = await responseData(response);
+      if (user !== pollingUser || !monitoringStarted || chatClearing) return;
+      if (
+        messages !== null &&
+        (typeof messages !== 'object' || Array.isArray(messages))
+      ) {
+        throw new Error('The chat message data is invalid.');
+      }
+
+      realtimeUserData = setRealtimeValue('/messages', messages);
+      renderChat(messages, senderSessionActive);
+    } catch (error) {
+      if (user === pollingUser && monitoringStarted) {
+        showError(trackerError, `Could not refresh chat messages: ${error}`);
+      }
+    } finally {
+      chatFallbackPollInFlight = false;
+    }
   }
 
   async function connectRealtimeUpdates() {
@@ -1516,12 +1572,14 @@
         user.expiresAt = 0;
         void connectRealtimeUpdates().catch((error) => {
           showError(trackerError, error);
+          startChatFallbackPolling();
           scheduleRealtimeReconnect();
         });
       });
       source.addEventListener('cancel', (event) => {
         source.close();
         if (realtimeSource === source) realtimeSource = null;
+        startChatFallbackPolling();
         showError(
           trackerError,
           `Firebase stopped live updates: ${event.data || 'access denied'}`,
@@ -1529,6 +1587,8 @@
       });
       source.onopen = () => {
         if (realtimeSource !== source) return;
+        void pollLatestChatMessages();
+        stopChatFallbackPolling();
         window.clearTimeout(reconnectTimer);
         reconnectTimer = null;
         scheduleRealtimeTokenRefresh();
@@ -1537,6 +1597,7 @@
       };
       source.onerror = () => {
         if (realtimeSource !== source) return;
+        startChatFallbackPolling();
         if (source.readyState === EventSource.CLOSED) {
           closeRealtimeSource();
           showError(trackerError, 'Live updates disconnected. Reconnecting…');
@@ -1597,6 +1658,7 @@
     void sendHeartbeat();
     void connectRealtimeUpdates().catch((error) => {
       showError(trackerError, error);
+      startChatFallbackPolling();
       scheduleRealtimeReconnect();
     });
   }
@@ -1614,6 +1676,7 @@
     lastHeartbeatServerAt = null;
     window.clearTimeout(reconnectTimer);
     reconnectTimer = null;
+    stopChatFallbackPolling();
     closeRealtimeSource();
     setTrackingActive(false);
     try {
@@ -1771,6 +1834,7 @@
       window.clearInterval(senderStatusTimer);
       window.clearTimeout(reconnectTimer);
       reconnectTimer = null;
+      stopChatFallbackPolling();
       closeRealtimeSource();
       lastHeartbeatMonotonic = null;
       lastHeartbeatServerAt = null;
