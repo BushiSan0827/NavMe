@@ -34,6 +34,7 @@
   const chatClearButton = document.querySelector('#chat-clear');
   const chatMessages = document.querySelector('#chat-messages');
   const chatStatus = document.querySelector('#chat-status');
+  const chatTypingIndicator = document.querySelector('#chat-typing-indicator');
   const chatInput = document.querySelector('#chat-input');
   const chatSendButton = document.querySelector('#chat-send');
   const chatError = document.querySelector('#chat-error');
@@ -52,6 +53,8 @@
   const heartbeatTimeoutMs = 60000;
   const senderLeaseTimeoutMs = 60000;
   const liveLocationWindowMs = senderLeaseTimeoutMs;
+  const typingStatusLifetimeMs = 6000;
+  const typingInactivityMs = 5000;
   const chatFallbackPollIntervalMs = 5000;
   const maxChatMessages = 50;
   const maxChatMessageLength = 500;
@@ -110,6 +113,11 @@
   let lastKnownSenderMessageIds = null;
   let latestChatMessages = [];
   let chatConversationOpen = false;
+  let localIsTyping = false;
+  let localTypingLastUpdatedAt = 0;
+  let localTypingHeartbeatTimer = null;
+  let localTypingInactivityTimer = null;
+  let typingStatusWrite = Promise.resolve();
   let notificationAudioContext = null;
   let notificationSoundEnabled = false;
   let historyGuardInstalled = false;
@@ -484,6 +492,7 @@
     chatInput.setSelectionRange(cursor, cursor);
     chatInputSelectionStart = cursor;
     chatInputSelectionEnd = cursor;
+    handleChatInput();
     setChatEmojiPickerOpen(false);
     clearError(chatError);
   }
@@ -988,11 +997,91 @@
       chatClearing || chatSending || latestChatMessages.length === 0;
   }
 
+  function renderPeerTyping(typingStatuses) {
+    const senderStatus = typingStatuses?.sender;
+    const updatedAt = senderStatus?.updatedAt;
+    const age = typeof updatedAt === 'number'
+      ? Date.now() - updatedAt
+      : Number.POSITIVE_INFINITY;
+    const peerIsTyping = senderStatus?.typing === true &&
+      age >= -typingStatusLifetimeMs &&
+      age <= typingStatusLifetimeMs;
+    chatTypingIndicator.hidden = !peerIsTyping;
+  }
+
+  function queueChatTypingStatus(isTyping) {
+    if (!user) return;
+    typingStatusWrite = typingStatusWrite
+      .catch(() => {})
+      .then(() =>
+        databaseRequest('chatTyping', {
+          method: 'PATCH',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({
+            tracker: {
+              typing: isTyping,
+              updatedAt: { '.sv': 'timestamp' },
+            },
+          }),
+        }),
+      )
+      .catch((error) => {
+        showError(chatError, `Could not update typing status: ${error}`);
+      });
+  }
+
+  function stopChatTyping() {
+    window.clearTimeout(localTypingInactivityTimer);
+    window.clearInterval(localTypingHeartbeatTimer);
+    localTypingInactivityTimer = null;
+    localTypingHeartbeatTimer = null;
+    if (!localIsTyping) return;
+    localIsTyping = false;
+    localTypingLastUpdatedAt = 0;
+    queueChatTypingStatus(false);
+  }
+
+  function handleChatInput() {
+    if (
+      !chatInput.value.trim() ||
+      !chatConversationOpen ||
+      !senderSessionActive
+    ) {
+      stopChatTyping();
+      return;
+    }
+
+    const now = Date.now();
+    if (!localIsTyping) {
+      localIsTyping = true;
+      localTypingLastUpdatedAt = now;
+      queueChatTypingStatus(true);
+      localTypingHeartbeatTimer = window.setInterval(() => {
+        if (Date.now() - localTypingLastUpdatedAt >= typingInactivityMs) {
+          stopChatTyping();
+          return;
+        }
+        localTypingLastUpdatedAt = Date.now();
+        queueChatTypingStatus(true);
+      }, 2000);
+    } else if (now - localTypingLastUpdatedAt >= 2000) {
+      localTypingLastUpdatedAt = now;
+      queueChatTypingStatus(true);
+    }
+
+    window.clearTimeout(localTypingInactivityTimer);
+    localTypingInactivityTimer = window.setTimeout(
+      stopChatTyping,
+      typingInactivityMs,
+    );
+  }
+
   function renderChat(rawMessages, senderActive) {
     senderSessionActive = senderActive;
     chatStatus.textContent = senderActive
       ? 'Connected to sender'
       : 'Chat is available while the sender is sharing.';
+    renderPeerTyping(realtimeUserData?.chatTyping);
     updateChatComposer();
 
     if (
@@ -1228,6 +1317,7 @@
       return;
     }
 
+    stopChatTyping();
     chatSending = true;
     updateChatComposer();
     try {
@@ -1250,6 +1340,9 @@
     } finally {
       chatSending = false;
       updateChatComposer();
+      if (chatConversationOpen && !chatInput.disabled) {
+        chatInput.focus({ preventScroll: true });
+      }
     }
   }
 
@@ -1371,12 +1464,13 @@
         location: data.location ?? null,
         deviceStatus: data.deviceStatus ?? null,
         messages: data.messages ?? null,
+        chatTyping: data.chatTyping ?? null,
       });
       return realtimeUserData;
     }
 
     const root = segments[0];
-    if (!['sharingSession', 'location', 'deviceStatus', 'messages'].includes(root)) {
+    if (!['sharingSession', 'location', 'deviceStatus', 'messages', 'chatTyping'].includes(root)) {
       return realtimeUserData;
     }
     if (realtimeUserData === null) {
@@ -1524,7 +1618,10 @@
       url.searchParams.set('auth', token);
       url.searchParams.set('orderBy', JSON.stringify('$key'));
       url.searchParams.set('limitToLast', String(maxChatMessages));
-      const response = await fetch(url);
+      const [response, typingStatuses] = await Promise.all([
+        fetch(url),
+        databaseRequest('chatTyping'),
+      ]);
       const messages = await responseData(response);
       if (user !== pollingUser || !monitoringStarted || chatClearing) return;
       if (
@@ -1535,6 +1632,7 @@
       }
 
       realtimeUserData = setRealtimeValue('/messages', messages);
+      realtimeUserData = setRealtimeValue('/chatTyping', typingStatuses);
       renderChat(messages, senderSessionActive);
     } catch (error) {
       if (user === pollingUser && monitoringStarted) {
@@ -1702,6 +1800,7 @@
 
   async function signOut() {
     signOutButton.disabled = true;
+    stopChatTyping();
     sessionStorage.removeItem(trackerSessionStorageKey);
     localStorage.removeItem(trackerSessionStorageKey);
     stopTrackerLocation('');
@@ -1770,6 +1869,7 @@
   });
 
   chatBackButton.addEventListener('click', () => {
+    stopChatTyping();
     setChatConversationOpen(false);
   });
 
@@ -1782,6 +1882,8 @@
   });
 
   chatInput.addEventListener('input', saveChatInputSelection);
+  chatInput.addEventListener('input', handleChatInput);
+  chatInput.addEventListener('blur', stopChatTyping);
   chatInput.addEventListener('select', saveChatInputSelection);
   chatInput.addEventListener('keyup', saveChatInputSelection);
   chatInput.addEventListener('mouseup', saveChatInputSelection);

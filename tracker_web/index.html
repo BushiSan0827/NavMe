@@ -9,10 +9,10 @@
       rel="stylesheet"
       href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
     >
-    <link rel="stylesheet" href="styles.css?v=chat-notification-sound-1">
+    <link rel="stylesheet" href="styles.css?v=chat-typing-1">
     <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
     <script src="config.js"></script>
-    <script src="app.js?v=chat-reconnect-2" defer></script>
+    <script src="app.js?v=chat-typing-1" defer></script>
   </head>
   <body>
     <main class="shell">
@@ -163,6 +163,10 @@
                 </button>
               </div>
             </div>
+            <p id="chat-typing-indicator" class="chat-typing-indicator"
+              role="status" hidden>
+              App is typing…
+            </p>
             <div id="chat-messages" class="chat-messages" role="log"
               aria-live="polite" aria-relevant="additions text"></div>
             <div id="chat-composer" class="chat-composer">

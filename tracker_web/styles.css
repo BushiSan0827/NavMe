@@ -697,6 +697,13 @@ input:focus {
   white-space: nowrap;
 }
 
+.chat-typing-indicator {
+  margin: -4px 0 0;
+  color: #607071;
+  font-size: 12px;
+  font-style: italic;
+}
+
 .chat-messages {
   display: flex;
   min-height: 100px;
