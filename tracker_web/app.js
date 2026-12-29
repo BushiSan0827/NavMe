@@ -637,6 +637,7 @@
         const notification = new Notification('New message from App', {
           body: message.text,
           tag: `navme-${message.id}`,
+          silent: true,
         });
         playNotificationSound();
         notification.onclick = () => {
