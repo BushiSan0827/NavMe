@@ -126,6 +126,8 @@
   let pendingMessageStatusUpdates = Promise.resolve();
   let monitoringStarted = false;
   let heartbeatInFlight = false;
+  let heartbeatRefreshQueued = false;
+  let heartbeatQueuedKeepalive = false;
   let heartbeatTimer = null;
   let heartbeatHealthTimer = null;
   let senderStatusTimer = null;
@@ -334,6 +336,10 @@
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({
         active,
+        mapVisible:
+          active &&
+          document.visibilityState === 'visible' &&
+          !trackingMapView.hidden,
         heartbeatAt: { '.sv': 'timestamp' },
       }),
       keepalive,
@@ -420,6 +426,7 @@
       trackingMapToggle.textContent = 'Hide map';
       trackingMapToggle.setAttribute('aria-expanded', 'true');
       window.setTimeout(() => map.invalidateSize(), 0);
+      if (monitoringStarted) void sendHeartbeat();
       return;
     }
 
@@ -427,6 +434,7 @@
     trackingMapView.hidden = true;
     trackingMapToggle.textContent = 'Show map';
     trackingMapToggle.setAttribute('aria-expanded', 'false');
+    if (monitoringStarted) void sendHeartbeat();
   }
 
   function setChatConversationOpen(open) {
@@ -1404,17 +1412,11 @@
     statusDetail.textContent = 'Reconnecting to Firebase…';
   }
 
-  function resumeTrackingWhenVisible() {
-    if (
-      document.visibilityState !== 'visible' ||
-      !monitoringStarted ||
-      !user
-    ) {
-      return;
-    }
-
-    void sendHeartbeat();
-    renderRealtimeSenderState();
+  function syncTrackingVisibility() {
+    if (!monitoringStarted || !user) return;
+    const visible = document.visibilityState === 'visible';
+    void sendHeartbeat(!visible);
+    if (visible) renderRealtimeSenderState();
   }
 
   function estimatedServerTime() {
@@ -1711,11 +1713,16 @@
     await realtimeConnectPromise;
   }
 
-  async function sendHeartbeat() {
-    if (!user || heartbeatInFlight) return;
+  async function sendHeartbeat(keepalive = false) {
+    if (!user || !monitoringStarted) return;
+    if (heartbeatInFlight) {
+      heartbeatRefreshQueued = true;
+      heartbeatQueuedKeepalive = heartbeatQueuedKeepalive || keepalive;
+      return;
+    }
     heartbeatInFlight = true;
     const wasActive = trackerActive;
-    heartbeatWrite = writePresence(true)
+    heartbeatWrite = writePresence(true, keepalive)
       .then(async (presence) => {
         if (typeof presence?.heartbeatAt !== 'number') {
           throw new Error('Firebase did not return tracker server time.');
@@ -1734,6 +1741,13 @@
       });
     heartbeatWrite = heartbeatWrite.finally(() => {
       heartbeatInFlight = false;
+      if (!heartbeatRefreshQueued) return;
+      const queuedKeepalive = heartbeatQueuedKeepalive;
+      heartbeatRefreshQueued = false;
+      heartbeatQueuedKeepalive = false;
+      if (monitoringStarted && user) {
+        void sendHeartbeat(queuedKeepalive);
+      }
     });
     await heartbeatWrite;
   }
@@ -1920,8 +1934,8 @@
     window.history.pushState({ navmeTracker: true }, '', window.location.href);
   });
 
-  document.addEventListener('visibilitychange', resumeTrackingWhenVisible);
-  window.addEventListener('focus', resumeTrackingWhenVisible);
+  document.addEventListener('visibilitychange', syncTrackingVisibility);
+  window.addEventListener('focus', syncTrackingVisibility);
   window.addEventListener('pageshow', (event) => {
     if (event.persisted && user) beginTracking();
   });
