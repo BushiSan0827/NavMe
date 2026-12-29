@@ -592,6 +592,25 @@
     }
   }
 
+  async function previewNotificationSound(sound) {
+    if (!window.AudioContext) {
+      throw new Error('Notification sound is not supported by this browser.');
+    }
+
+    notificationAudioContext =
+      notificationAudioContext || new window.AudioContext();
+    await notificationAudioContext.resume();
+    await loadNotificationSound(sound);
+    if (notificationAudioContext.state !== 'running') {
+      throw new Error('The browser audio context is not running.');
+    }
+
+    const source = notificationAudioContext.createBufferSource();
+    source.buffer = notificationSoundBuffers.get(sound);
+    source.connect(notificationAudioContext.destination);
+    source.start();
+  }
+
   function loadNotificationSoundSelection() {
     const storedSound = window.localStorage.getItem(
       chatNotificationSoundPreferenceKey,
@@ -617,13 +636,13 @@
     }
 
     try {
-      if (notificationSoundEnabled) await loadNotificationSound(sound);
+      await previewNotificationSound(sound);
       window.localStorage.setItem(chatNotificationSoundPreferenceKey, sound);
       selectedNotificationSound = sound;
       clearError(chatError);
     } catch (error) {
       chatSoundSelect.value = selectedNotificationSound;
-      showError(chatError, `Could not change notification sound: ${error}`);
+      showError(chatError, `Could not preview notification tone: ${error}`);
     }
   }
 
