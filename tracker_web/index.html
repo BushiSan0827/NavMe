@@ -9,10 +9,10 @@
       rel="stylesheet"
       href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
     >
-    <link rel="stylesheet" href="styles.css?v=chat-typing-1">
+    <link rel="stylesheet" href="styles.css?v=chat-tone-choice-1">
     <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
     <script src="config.js"></script>
-    <script src="app.js?v=chat-sound-1" defer></script>
+    <script src="app.js?v=chat-tone-choice-1" defer></script>
   </head>
   <body>
     <main class="shell">
@@ -128,10 +128,17 @@
           </footer>
         </section>
         <section class="chat-panel card" aria-labelledby="chat-title">
-          <button id="chat-sound-toggle" class="chat-sound-toggle"
-            type="button" aria-pressed="false">
-            Enable notification sound
-          </button>
+          <div class="chat-sound-controls">
+            <label for="chat-sound-select">Notification tone</label>
+            <select id="chat-sound-select" class="chat-sound-select">
+              <option value="applepay">Apple Pay</option>
+              <option value="ding">Ding</option>
+            </select>
+            <button id="chat-sound-toggle" class="chat-sound-toggle"
+              type="button" aria-pressed="false">
+              Enable notification sound
+            </button>
+          </div>
           <div id="chat-contact-list" class="chat-contact-list">
             <p class="eyebrow">MESSAGES</p>
             <button id="chat-contact" class="chat-contact" type="button">

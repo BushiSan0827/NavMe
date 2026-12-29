@@ -551,8 +551,30 @@ input:focus {
   margin: 0;
 }
 
-.chat-sound-toggle {
+.chat-sound-controls {
+  display: flex;
   justify-self: end;
+  align-items: center;
+  gap: 8px;
+}
+
+.chat-sound-controls label {
+  color: #607071;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.chat-sound-select {
+  padding: 6px 9px;
+  border: 1px solid #d5e0df;
+  border-radius: 8px;
+  background: #fff;
+  color: #253536;
+  font: inherit;
+  font-size: 12px;
+}
+
+.chat-sound-toggle {
   padding: 6px 9px;
   border: 1px solid #d5e0df;
   border-radius: 8px;

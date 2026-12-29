@@ -29,6 +29,7 @@
   const chatContactPreview = document.querySelector('#chat-contact-preview');
   const chatUnreadBadge = document.querySelector('#chat-unread-badge');
   const chatSoundToggle = document.querySelector('#chat-sound-toggle');
+  const chatSoundSelect = document.querySelector('#chat-sound-select');
   const chatConversation = document.querySelector('#chat-conversation');
   const chatBackButton = document.querySelector('#chat-back');
   const chatClearButton = document.querySelector('#chat-clear');
@@ -58,6 +59,11 @@
   const chatFallbackPollIntervalMs = 5000;
   const maxChatMessages = 50;
   const maxChatMessageLength = 500;
+  const chatNotificationSoundPreferenceKey = 'navme-chat-notification-sound';
+  const notificationSoundAssets = {
+    applepay: 'assets/tones/applepay.mp3',
+    ding: 'assets/tones/ding.mp3',
+  };
   const chatEmojiOptions = [
     ['😀', 'Grinning face'],
     ['😃', 'Grinning face with big eyes'],
@@ -119,8 +125,9 @@
   let localTypingInactivityTimer = null;
   let typingStatusWrite = Promise.resolve();
   let notificationAudioContext = null;
-  let notificationSoundBuffer = null;
-  let notificationSoundLoadPromise = null;
+  let selectedNotificationSound = 'applepay';
+  const notificationSoundBuffers = new Map();
+  const notificationSoundLoads = new Map();
   let notificationSoundEnabled = false;
   let historyGuardInstalled = false;
   const pendingMessageStatusFields = new Set();
@@ -548,7 +555,7 @@
       notificationAudioContext =
         notificationAudioContext || new window.AudioContext();
       await notificationAudioContext.resume();
-      await loadNotificationSound();
+      await loadNotificationSound(selectedNotificationSound);
       notificationSoundEnabled = true;
       updateNotificationSoundToggle();
       clearError(chatError);
@@ -557,37 +564,77 @@
     }
   }
 
-  async function loadNotificationSound() {
-    if (notificationSoundBuffer) return;
-    if (!notificationSoundLoadPromise) {
-      notificationSoundLoadPromise = (async () => {
-        const response = await fetch(
-          new URL('assets/tones/applepay.mp3', document.baseURI),
-        );
-        if (!response.ok) {
-          throw new Error(
-            `Sound file request failed with HTTP ${response.status}.`,
-          );
-        }
-        notificationSoundBuffer =
-          await notificationAudioContext.decodeAudioData(
+  async function loadNotificationSound(sound) {
+    if (notificationSoundBuffers.has(sound)) return;
+    if (!notificationSoundLoads.has(sound)) {
+      notificationSoundLoads.set(
+        sound,
+        (async () => {
+          const assetPath = notificationSoundAssets[sound];
+          const response = await fetch(new URL(assetPath, document.baseURI));
+          if (!response.ok) {
+            throw new Error(
+              `Sound file request failed with HTTP ${response.status}.`,
+            );
+          }
+          return notificationAudioContext.decodeAudioData(
             await response.arrayBuffer(),
           );
-      })();
+        })(),
+      );
     }
 
     try {
-      await notificationSoundLoadPromise;
+      const buffer = await notificationSoundLoads.get(sound);
+      notificationSoundBuffers.set(sound, buffer);
     } finally {
-      notificationSoundLoadPromise = null;
+      notificationSoundLoads.delete(sound);
+    }
+  }
+
+  function loadNotificationSoundSelection() {
+    const storedSound = window.localStorage.getItem(
+      chatNotificationSoundPreferenceKey,
+    );
+    if (
+      Object.prototype.hasOwnProperty.call(
+        notificationSoundAssets,
+        storedSound,
+      )
+    ) {
+      selectedNotificationSound = storedSound;
+    }
+    chatSoundSelect.value = selectedNotificationSound;
+  }
+
+  async function changeNotificationSound() {
+    const sound = chatSoundSelect.value;
+    if (
+      !Object.prototype.hasOwnProperty.call(notificationSoundAssets, sound)
+    ) {
+      chatSoundSelect.value = selectedNotificationSound;
+      return;
+    }
+
+    try {
+      if (notificationSoundEnabled) await loadNotificationSound(sound);
+      window.localStorage.setItem(chatNotificationSoundPreferenceKey, sound);
+      selectedNotificationSound = sound;
+      clearError(chatError);
+    } catch (error) {
+      chatSoundSelect.value = selectedNotificationSound;
+      showError(chatError, `Could not change notification sound: ${error}`);
     }
   }
 
   function playNotificationSound() {
+    const soundBuffer = notificationSoundBuffers.get(
+      selectedNotificationSound,
+    );
     if (
       !notificationSoundEnabled ||
       !notificationAudioContext ||
-      !notificationSoundBuffer
+      !soundBuffer
     ) {
       return;
     }
@@ -602,7 +649,7 @@
 
       try {
         const source = notificationAudioContext.createBufferSource();
-        source.buffer = notificationSoundBuffer;
+        source.buffer = soundBuffer;
         source.connect(notificationAudioContext.destination);
         source.start();
       } catch (error) {
@@ -1905,6 +1952,10 @@
     void setNotificationSoundEnabled(!notificationSoundEnabled);
   });
 
+  chatSoundSelect.addEventListener('change', () => {
+    void changeNotificationSound();
+  });
+
   chatContactButton.addEventListener('click', () => {
     requestWebNotificationPermission();
     setChatConversationOpen(true);
@@ -1988,6 +2039,7 @@
 
   try {
     localStorage.removeItem(trackerSessionStorageKey);
+    loadNotificationSoundSelection();
     ensureConfigured();
     restoreUserSession();
   } catch (error) {
