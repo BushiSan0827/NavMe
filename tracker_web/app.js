@@ -119,6 +119,8 @@
   let localTypingInactivityTimer = null;
   let typingStatusWrite = Promise.resolve();
   let notificationAudioContext = null;
+  let notificationSoundBuffer = null;
+  let notificationSoundLoadPromise = null;
   let notificationSoundEnabled = false;
   let historyGuardInstalled = false;
   const pendingMessageStatusFields = new Set();
@@ -546,6 +548,7 @@
       notificationAudioContext =
         notificationAudioContext || new window.AudioContext();
       await notificationAudioContext.resume();
+      await loadNotificationSound();
       notificationSoundEnabled = true;
       updateNotificationSoundToggle();
       clearError(chatError);
@@ -554,10 +557,42 @@
     }
   }
 
-  function playNotificationSound() {
-    if (!notificationSoundEnabled || !notificationAudioContext) return;
+  async function loadNotificationSound() {
+    if (notificationSoundBuffer) return;
+    if (!notificationSoundLoadPromise) {
+      notificationSoundLoadPromise = (async () => {
+        const response = await fetch(
+          new URL('assets/tones/applepay.mp3', document.baseURI),
+        );
+        if (!response.ok) {
+          throw new Error(
+            `Sound file request failed with HTTP ${response.status}.`,
+          );
+        }
+        notificationSoundBuffer =
+          await notificationAudioContext.decodeAudioData(
+            await response.arrayBuffer(),
+          );
+      })();
+    }
 
-    const playTone = () => {
+    try {
+      await notificationSoundLoadPromise;
+    } finally {
+      notificationSoundLoadPromise = null;
+    }
+  }
+
+  function playNotificationSound() {
+    if (
+      !notificationSoundEnabled ||
+      !notificationAudioContext ||
+      !notificationSoundBuffer
+    ) {
+      return;
+    }
+
+    const playSound = () => {
       if (
         !notificationSoundEnabled ||
         notificationAudioContext.state !== 'running'
@@ -566,29 +601,21 @@
       }
 
       try {
-        const now = notificationAudioContext.currentTime;
-        const oscillator = notificationAudioContext.createOscillator();
-        const volume = notificationAudioContext.createGain();
-        oscillator.type = 'sine';
-        oscillator.frequency.setValueAtTime(880, now);
-        volume.gain.setValueAtTime(0.0001, now);
-        volume.gain.exponentialRampToValueAtTime(0.12, now + 0.02);
-        volume.gain.exponentialRampToValueAtTime(0.0001, now + 0.22);
-        oscillator.connect(volume);
-        volume.connect(notificationAudioContext.destination);
-        oscillator.start(now);
-        oscillator.stop(now + 0.23);
+        const source = notificationAudioContext.createBufferSource();
+        source.buffer = notificationSoundBuffer;
+        source.connect(notificationAudioContext.destination);
+        source.start();
       } catch (error) {
         showError(chatError, `Could not play notification sound: ${error}`);
       }
     };
 
     if (notificationAudioContext.state === 'running') {
-      playTone();
+      playSound();
       return;
     }
 
-    void notificationAudioContext.resume().then(playTone).catch((error) => {
+    void notificationAudioContext.resume().then(playSound).catch((error) => {
       showError(chatError, `Could not play notification sound: ${error}`);
     });
   }
