@@ -514,18 +514,6 @@
     clearError(chatError);
   }
 
-  function requestWebNotificationPermission() {
-    if (
-      !('Notification' in window) ||
-      Notification.permission !== 'default'
-    ) {
-      return;
-    }
-    void Notification.requestPermission().catch((error) => {
-      showError(chatError, `Could not enable notifications: ${error}`);
-    });
-  }
-
   function updateNotificationSoundToggle() {
     chatSoundToggle.textContent = notificationSoundEnabled
       ? 'Mute notification sound'
@@ -687,33 +675,13 @@
   }
 
   function notifyIncomingMessages(messages) {
-    if (
-      chatConversationOpen ||
-      !('Notification' in window) ||
-      Notification.permission !== 'granted'
-    ) {
-      return;
-    }
+    if (chatConversationOpen) return;
 
     for (const message of messages) {
       if (message.seenAt !== null || locallySeenMessageIds.has(message.id)) {
         continue;
       }
-      try {
-        const notification = new Notification('New message from App', {
-          body: message.text,
-          tag: `navme-${message.id}`,
-          silent: true,
-        });
-        playNotificationSound();
-        notification.onclick = () => {
-          window.focus();
-          setChatConversationOpen(true);
-          notification.close();
-        };
-      } catch (error) {
-        showError(chatError, `Could not show a message notification: ${error}`);
-      }
+      playNotificationSound();
     }
   }
 
@@ -1944,7 +1912,6 @@
   loginForm.addEventListener('submit', async (event) => {
     event.preventDefault();
     clearError(loginError);
-    requestWebNotificationPermission();
     void setNotificationSoundEnabled(true);
     loginButton.disabled = true;
     try {
@@ -1976,7 +1943,6 @@
   });
 
   chatContactButton.addEventListener('click', () => {
-    requestWebNotificationPermission();
     setChatConversationOpen(true);
   });
 
